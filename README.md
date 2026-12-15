@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/status-experimental-orange" alt="Experimental">
 </p>
 
-<p align="center"><b>Live demo:</b> <a href="https://huggingface.co/spaces/yuvraj167/echo">huggingface.co/spaces/yuvraj167/echo</a></p>
+<p align="center"><b>Live demo:</b> <i>coming soon</i></p>
 
 ---
 

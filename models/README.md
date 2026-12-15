@@ -1,11 +1,12 @@
 # Trained models
 
 The trained models (~100 MB of ONNX files plus their `.json` test results) are not stored in this Git repository.
-They are published with Echo's Hugging Face Space. Download them into this folder:
+They are published on this repository's `deploy` branch (the build the live demo runs). From the project folder:
 
 ```bash
-pip install huggingface_hub
-hf download yuvraj167/echo --repo-type space --include "models/*" --local-dir .
+git fetch --depth 1 origin deploy
+git checkout origin/deploy -- models
+git restore --staged models     # keep them out of your commits (models/ is ignored)
 ```
 
 | File | What it is |

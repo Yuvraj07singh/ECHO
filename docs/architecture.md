@@ -95,10 +95,12 @@ Safety limits:
 - admin token for review and personal training;
 - per-IP limits for contributions and speech.
 
-Public settings (Hugging Face Space, built by `scripts/build_space.py`):
+Public settings (built by `scripts/build_space.py`; Render's free tier by default, `--target hf` for a
+Hugging Face Space):
 - contributions, recording and AI rewriting off;
 - browser-only tracking;
-- framing allowed only from huggingface.co.
+- at most 4 visitors at once on Render (512 MB of memory);
+- on Hugging Face, framing allowed only from huggingface.co.
 
 ## 5. Training data pipeline (`scripts/`)
 
