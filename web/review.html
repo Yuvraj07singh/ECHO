@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Echo — Review contributions</title>
+  <meta name="robots" content="noindex" />
+  <meta name="theme-color" content="#050506" />
+  <link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230c0c0d'/%3E%3Ccircle cx='8' cy='12' r='2.6' fill='%23ff5b14'/%3E%3Cpath d='M12 7.5a6 6 0 0 1 0 9M15.5 4.5a10 10 0 0 1 0 15' stroke='white' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=3.1" />
+</head>
+<body class="app" data-page="review">
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <header class="appbar">
+    <div class="appbar-left">
+      <a href="/" class="brand" aria-label="Echo home">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="7.5" cy="12" r="3" fill="#ff5b14" />
+          <path d="M12.5 6.5a7.5 7.5 0 0 1 0 11M16.5 3a12.5 12.5 0 0 1 0 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+        </svg>
+        Echo
+      </a>
+      <nav aria-label="App">
+        <a href="/talk">Talk</a>
+        <a href="/translator">Translate</a>
+        <a href="/signs">Signs</a>
+        <a href="/contribute" data-requires="collector">Contribute</a>
+        <a href="/status">Status</a>
+        <a href="/about">About</a>
+      </nav>
+    </div>
+    <div class="appbar-center"></div>
+    <div class="appbar-right">
+      <button id="review-refresh" class="btn btn-quiet btn-sm hidden">Refresh</button>
+      <button id="review-signout" class="btn btn-quiet btn-sm hidden">Sign out</button>
+    </div>
+  </header>
+
+  <main class="status-main">
+    <div class="status-hero">
+      <div>
+        <h1>Review contributions</h1>
+        <p>Approve recordings that show a real, correct sign. Approved signs go live in Translate and join the open dataset.</p>
+      </div>
+      <span class="status-pill" id="review-count"><span class="dot"></span><span>—</span></span>
+    </div>
+
+    <form id="review-login" class="card review-login">
+      <label for="review-token" class="card-title">Reviewer key</label>
+      <p class="muted" style="margin:6px 0 14px;">The <code>ECHO_ADMIN_TOKEN</code> set on this server. It stays in this tab only.</p>
+      <div class="teach-inline">
+        <input id="review-token" class="field" type="password" autocomplete="current-password" placeholder="Reviewer key" />
+        <button class="btn btn-snow" style="height:44px;">Unlock</button>
+      </div>
+    </form>
+
+    <div id="review-grid" class="review-grid hidden"></div>
+  </main>
+
+  <script src="/static/js/core.js?v=3.1"></script>
+  <script src="/static/js/review.js?v=3.1"></script>
+</body>
+</html>

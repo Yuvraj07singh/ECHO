@@ -1,0 +1,9 @@
+# Render Blueprint: one free Docker web service built from this branch.
+services:
+  - type: web
+    name: echo-sign
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true

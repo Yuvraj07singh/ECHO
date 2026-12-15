@@ -1,0 +1,4 @@
+@mediapipe/tasks-vision 1.2.3 (vision_bundle.mjs, vision_wasm_internal.*)
+holistic_landmarker.task and hand_landmarker.task (float16)
+Copyright Google LLC. Licensed under the Apache License, Version 2.0.
+https://github.com/google-ai-edge/mediapipe

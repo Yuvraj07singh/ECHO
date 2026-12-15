@@ -1,0 +1,14 @@
+{
+ "dataset": "CISLR (IIT Kanpur, EMNLP 2022; AFL-3.0)",
+ "words": 4758,
+ "clips_used": 7042,
+ "test_clips": 2278,
+ "one_shot_top1": 0.1848,
+ "one_shot_top5": 0.2476,
+ "one_shot_top10": 0.2748,
+ "paper_baseline_top1": 0.168,
+ "top1_words_echo_already_knows": 0.2132,
+ "top1_new_words": 0.178,
+ "sign_model": "2026-12-09T17:13:24Z",
+ "built_at": "2026-12-10 01:26"
+}

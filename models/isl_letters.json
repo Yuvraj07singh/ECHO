@@ -1,0 +1,92 @@
+{
+ "language": "isl",
+ "kind": "fingerspelling letters (still, one or two hands)",
+ "credit": [
+  "ISL - Dataset of Alphabets and Numbers (Kaggle, biswajit002), MIT",
+  "Indian Sign Language Hand Landmarks Dataset (Kaggle, eraakash), CC BY-SA 4.0",
+  "Indian Sign Language Translation Letters n Digits (Kaggle, kartik2112), ODbL 1.0",
+  "Indian Sign Language alphabet dataset A-Z (Kaggle, priyavshah), CC0 1.0"
+ ],
+ "held_out_source": null,
+ "test_on_people_never_seen": {
+  "biswajit002": {
+   "examples": 1726,
+   "accuracy": 0.4797,
+   "at_conf_0.6": {
+    "right_when_said": 0.648,
+    "said": 0.5794
+   },
+   "at_conf_0.8": {
+    "right_when_said": 0.7455,
+    "said": 0.387
+   },
+   "at_conf_0.9": {
+    "right_when_said": 0.7974,
+    "said": 0.2659
+   },
+   "most_confused": {
+    "n->r": 52,
+    "g->s": 21,
+    "q->o": 21,
+    "c->o": 20,
+    "b->o": 18,
+    "e->c": 18,
+    "o->q": 17,
+    "t->i": 14
+   }
+  },
+  "kartik2112": {
+   "examples": 6737,
+   "accuracy": 0.5292,
+   "at_conf_0.6": {
+    "right_when_said": 0.745,
+    "said": 0.5519
+   },
+   "at_conf_0.8": {
+    "right_when_said": 0.8521,
+    "said": 0.3393
+   },
+   "at_conf_0.9": {
+    "right_when_said": 0.892,
+    "said": 0.2351
+   },
+   "most_confused": {
+    "i->t": 570,
+    "r->n": 240,
+    "f->n": 175,
+    "k->x": 175,
+    "y->l": 151,
+    "f->x": 122,
+    "i->s": 117,
+    "t->i": 116
+   }
+  },
+  "priyavshah": {
+   "examples": 1273,
+   "accuracy": 0.7211,
+   "at_conf_0.6": {
+    "right_when_said": 0.8788,
+    "said": 0.7062
+   },
+   "at_conf_0.8": {
+    "right_when_said": 0.9484,
+    "said": 0.5177
+   },
+   "at_conf_0.9": {
+    "right_when_said": 0.9621,
+    "said": 0.3936
+   },
+   "most_confused": {
+    "p->d": 26,
+    "i->x": 25,
+    "j->e": 20,
+    "m->h": 20,
+    "h->m": 17,
+    "q->o": 16,
+    "d->y": 13,
+    "b->o": 12
+   }
+  }
+ },
+ "examples": 60595
+}

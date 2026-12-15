@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Echo — Status</title>
+  <meta name="theme-color" content="#050506" />
+  <link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230c0c0d'/%3E%3Ccircle cx='8' cy='12' r='2.6' fill='%23ff5b14'/%3E%3Cpath d='M12 7.5a6 6 0 0 1 0 9M15.5 4.5a10 10 0 0 1 0 15' stroke='white' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=3.1" />
+</head>
+<body class="app" data-page="dashboard">
+  <script>
+    // Opened as a file instead of through the Echo server: explain how to start it.
+    if (location.protocol === 'file:') {
+      document.addEventListener('DOMContentLoaded', function () {
+        document.body.innerHTML = '<div style="font:17px/1.6 system-ui,sans-serif;max-width:560px;margin:15vh auto;padding:0 24px;color:#111">'
+          + '<h1 style="font-size:32px;letter-spacing:-0.03em">Echo needs its server</h1>'
+          + '<p>This page was opened as a file, so it can’t load. Double-click <b>start.bat</b> in the Echo folder, '
+          + 'or run <code>.venv\\Scripts\\python.exe scripts\\run_server.py</code>, then open '
+          + '<a href="http://localhost:8000">http://localhost:8000</a>.</p></div>';
+      });
+    }
+  </script>
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <header class="appbar">
+    <div class="appbar-left">
+      <a href="/" class="brand" aria-label="Echo home">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="7.5" cy="12" r="3" fill="#ff5b14" />
+          <path d="M12.5 6.5a7.5 7.5 0 0 1 0 11M16.5 3a12.5 12.5 0 0 1 0 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+        </svg>
+        Echo
+      </a>
+      <nav aria-label="App">
+        <a href="/talk">Talk</a>
+        <a href="/translator">Translate</a>
+        <a href="/signs">Signs</a>
+        <a href="/contribute" data-requires="collector">Contribute</a>
+        <a href="/status" aria-current="page">Status</a>
+        <a href="/about">About</a>
+      </nav>
+    </div>
+    <div class="appbar-center"></div>
+    <div class="appbar-right">
+      <button id="refresh-dashboard-btn" class="btn btn-quiet btn-sm">Refresh</button>
+    </div>
+  </header>
+
+  <main class="status-main">
+    <div class="status-hero">
+      <div>
+        <h1>System status</h1>
+        <p>Live figures from this Echo server. Updates every five seconds.</p>
+      </div>
+      <span class="status-pill" id="overall-status"><span class="dot"></span><span>Checking…</span></span>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi">
+        <span class="kpi-label">Live sessions</span>
+        <span class="kpi-value" id="stat-sessions">—</span>
+        <div class="meter" role="meter" aria-label="Session capacity used" id="sessions-meter"><div style="width:0%"></div></div>
+      </div>
+      <div class="kpi">
+        <span class="kpi-label">Frames per second, all sessions</span>
+        <span class="kpi-value" id="stat-fps">—</span>
+      </div>
+      <div class="kpi">
+        <span class="kpi-label">Average processing time per frame</span>
+        <span class="kpi-value" id="stat-latency">—</span>
+      </div>
+      <div class="kpi">
+        <span class="kpi-label">Signs recognised</span>
+        <span class="kpi-value" id="stat-predictions">—</span>
+      </div>
+      <div class="kpi">
+        <span class="kpi-label">Connections since start</span>
+        <span class="kpi-value" id="stat-connections">—</span>
+      </div>
+      <div class="kpi">
+        <span class="kpi-label">Uptime</span>
+        <span class="kpi-value" id="stat-uptime">—</span>
+      </div>
+    </div>
+
+    <div class="status-grid">
+      <div class="card">
+        <div class="card-head"><span class="card-title">System</span></div>
+        <div class="kv">
+          <div class="row"><span class="k">Recognition</span><span class="v" id="sys-model-mode">—</span></div>
+          <div class="row"><span class="k">Hand tracking</span><span class="v" id="sys-extractor">—</span></div>
+          <div class="row"><span class="k">Compute</span><span class="v" id="sys-device">—</span></div>
+          <div class="row"><span class="k">Turned-away connections</span><span class="v" id="sys-rejected">—</span></div>
+          <div class="row"><span class="k">Community dataset</span><span class="v" id="sys-community">—</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span class="card-title">Vocabulary</span><span class="tag" id="sys-vocab">—</span></div>
+        <div class="muted" style="margin-bottom:8px;">ASL</div>
+        <div class="vocab-dark" id="vocab-asl"></div>
+        <div class="muted" style="margin:18px 0 8px;">ISL</div>
+        <div class="vocab-dark" id="vocab-isl"></div>
+      </div>
+
+      <div class="card chart-card">
+        <div class="card-head">
+          <span class="card-title">Model training accuracy</span>
+          <div class="legend" id="train-legend" hidden>
+            <span><i style="background:var(--series-1)"></i>Training</span>
+            <span><i style="background:var(--series-2)"></i>People it never saw</span>
+          </div>
+        </div>
+        <div id="train-chart-area">
+          <div class="empty-state">
+            No training run yet. Train the hand-shape model with <code>python scripts/train_handshape.py</code> and its accuracy will appear here.
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="/static/js/core.js?v=3.1"></script>
+  <script src="/static/js/app.js?v=3.1"></script>
+</body>
+</html>

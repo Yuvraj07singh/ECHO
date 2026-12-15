@@ -1,0 +1,111 @@
+# ============================================================
+# ECHO — Configuration
+# ============================================================
+
+# ---- Model architecture ----
+model:
+  lstm_hidden: 256
+  lstm_layers: 2
+  attention_heads: 4
+  dropout: 0.3
+  sequence_length: 30
+  feature_dim: 189
+  num_classes_asl: 100
+  num_classes_isl: 50
+
+# ---- Training hyperparameters ----
+training:
+  batch_size: 32
+  learning_rate: 0.001
+  epochs: 100
+  patience: 15                # early-stopping patience
+  weight_decay: 0.0001
+  scheduler: "cosine"         # cosine | step | plateau
+  gradient_clip: 1.0
+  validation_split: 0.15
+
+# ---- Filesystem paths ----
+paths:
+  data_dir: "data"
+  raw_data_dir: "data/raw"
+  processed_data_dir: "data/processed"
+  custom_data_dir: "data/custom"
+  checkpoint_dir: "data/checkpoints"
+  model_dir: "models"
+  log_dir: "logs"
+
+# ---- Camera settings ----
+camera:
+  device_index: 0
+  width: 640
+  height: 480
+  fps: 30
+  flip_horizontal: true       # mirror mode for user-facing camera
+
+# ---- Translation ----
+translation:
+  source_lang: "en"
+  target_langs:
+    - "hi"
+    - "es"
+    - "fr"
+    - "de"
+    - "ja"
+    - "ar"
+  provider: "google"          # google | mymemory
+
+# ---- Landmarks (MediaPipe Holistic) ----
+landmarks:
+  # MediaPipe components to use
+  use_pose: true
+  use_face: true
+  use_left_hand: true
+  use_right_hand: true
+
+  # Number of landmarks to extract from each component
+  num_pose_landmarks: 11       # upper-body subset (shoulders, elbows, wrists, etc.)
+  num_face_landmarks: 10       # key facial landmarks
+  num_hand_landmarks: 21       # full hand (per hand)
+
+  # Pose landmark indices to keep (upper body)
+  pose_indices: [0, 2, 5, 7, 8, 11, 12, 13, 14, 15, 16]
+
+  # Face landmark indices to keep (key points)
+  face_indices: [1, 33, 61, 199, 263, 291, 4, 13, 14, 78]
+
+  # Detection confidence thresholds
+  min_detection_confidence: 0.7
+  min_tracking_confidence: 0.5
+
+  # Total feature dimension breakdown:
+  #   left_hand:  21 * 3 = 63
+  #   right_hand: 21 * 3 = 63
+  #   pose:       11 * 3 = 33
+  #   face:       10 * 3 = 30
+  #   TOTAL:              189
+
+# ---- API server ----
+# Every value can be overridden with environment variables (see echo/api/app.py),
+# e.g. ECHO_CORS_ORIGINS, ECHO_MAX_SESSIONS, ECHO_ENABLE_COLLECTOR.
+api:
+  host: "0.0.0.0"
+  port: 8000
+  reload: false               # dev only — never enable in production
+  # Extra origins allowed to call the API / open WebSockets.  The page's own
+  # origin is always allowed; leave empty when UI and API share a host.
+  cors_origins: []
+  max_sessions: 32            # concurrent conversations per process (tracking runs in browsers)
+  max_server_tracking: 4      # of those, how many may fall back to server-side tracking
+  max_frame_bytes: 524288     # 512 KB per JPEG frame
+  idle_timeout_seconds: 60    # close WebSockets that send nothing for this long
+  enable_simulation: false    # fake predictions for UI testing — keep off in production
+  enable_collector: true      # contributions (recording signs) on/off
+  review_required: false      # public servers: true — contributions wait for approval on /review
+  admin_token: ""             # set via ECHO_ADMIN_TOKEN, never commit a real token
+  contributions_per_hour: 40  # per client IP
+  max_pending: 5000           # review-queue cap
+
+# ---- Logging ----
+logging:
+  level: "INFO"
+  format: "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"

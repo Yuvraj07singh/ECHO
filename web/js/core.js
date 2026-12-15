@@ -1,0 +1,914 @@
+/**
+ * Echo — shared browser core
+ *
+ *   Echo.tracker   on-device hand/body tracking (MediaPipe Holistic, WASM)
+ *   Echo.SignStream  camera → landmarks → /ws/translate → predictions
+ *   Echo.speech    text-to-speech (queued) and speech-to-text
+ *   + small UI helpers shared by every app page.
+ *
+ * Privacy: with on-device tracking, video frames never leave the browser —
+ * only 189 numbers per frame (hand, upper-body and face key points) are sent.
+ */
+(() => {
+  'use strict';
+
+  const SETTINGS_KEY = 'echo_settings_v1';
+
+  const DEFAULT_SETTINGS = {
+    signLanguage: 'asl',
+    targetLang: 'hi',
+    targetLangs: ['hi', 'es', 'fr', 'de', 'ar', 'ja'],
+    confidenceThreshold: 0.8,
+    resolution: '640x480',
+    showLandmarks: true,
+    autoSpeak: false,
+    hearingLang: '',
+    speakSigns: true,
+    fluent: true,      // read signs that flow into each other (no pauses needed)
+    captionSize: 1,
+  };
+
+  const LANG_NAMES = {
+    en: 'English', hi: 'Hindi', es: 'Spanish', fr: 'French', de: 'German',
+    ar: 'Arabic', ja: 'Japanese', 'zh-CN': 'Chinese', ko: 'Korean',
+    pt: 'Portuguese', ru: 'Russian', it: 'Italian',
+  };
+
+  const HAND_CONNECTIONS = [
+    [0, 1], [1, 2], [2, 3], [3, 4],
+    [0, 5], [5, 6], [6, 7], [7, 8],
+    [5, 9], [9, 10], [10, 11], [11, 12],
+    [9, 13], [13, 14], [14, 15], [15, 16],
+    [13, 17], [17, 18], [18, 19], [19, 20], [0, 17],
+  ];
+
+  const SERVER_ERRORS = {
+    server_busy: 'Echo is busy right now. Reconnecting shortly.',
+    server_tracking_busy: 'This browser can’t track hands on your device. Try an up-to-date Chrome, Edge or Safari.',
+    service_unavailable: 'Recognition is unavailable right now.',
+    simulation_disabled: 'Simulation is turned off on this server.',
+    invalid_settings: 'That setting isn’t supported.',
+    collector_disabled: 'Contributing signs is turned off on this server.',
+    invalid_label: 'Use letters, numbers, spaces or dashes.',
+    consent_required: 'Tick the box to share your recording — this server only keeps shared recordings.',
+    rate_limited: 'You’ve recorded a lot in the last hour. Take a break and try again later.',
+    review_queue_full: 'The review queue is full right now. Please try again later.',
+  };
+
+  // -----------------------------------------------------------------------
+  // UI helpers
+  // -----------------------------------------------------------------------
+  function showToast(message, type = 'info') {
+    const container = document.getElementById('toast-container');
+    if (!container) return;
+    const toast = document.createElement('div');
+    toast.className = `toast toast-${type}`;
+    toast.textContent = message;
+    container.appendChild(toast);
+    setTimeout(() => toast.remove(), 4200);
+  }
+
+  function loadSettings() {
+    let saved = {};
+    try {
+      saved = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {};
+    } catch (_) {}
+    const s = Object.assign({}, DEFAULT_SETTINGS, saved);
+    if (!['asl', 'isl'].includes(s.signLanguage)) s.signLanguage = 'asl';
+    if (!Array.isArray(s.targetLangs) || !s.targetLangs.length) s.targetLangs = DEFAULT_SETTINGS.targetLangs.slice();
+    return s;
+  }
+
+  function saveSettings(settings) {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    } catch (_) {}
+  }
+
+  /** "thank_you" → "Thank you", "i_love_you" → "I love you", "L" → "L" */
+  function formatSign(sign) {
+    if (!sign) return '';
+    const text = String(sign).replace(/_/g, ' ').trim();
+    if (text.length <= 1 || /^ok$/i.test(text)) return text.toUpperCase();
+    const lower = text.toLowerCase().replace(/\bi\b/g, 'I');
+    return lower.charAt(0).toUpperCase() + lower.slice(1);
+  }
+
+  function wsUrl(path) {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${proto}//${location.host}${path}`;
+  }
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  async function getJSON(url, options) {
+    const res = await fetch(url, Object.assign({ cache: 'no-store' }, options || {}));
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  }
+
+  const healthPromise = getJSON('/api/health')
+    .then((r) => {
+      const h = r.data || {};
+      if (h.collector_enabled === false) {
+        document.querySelectorAll('[data-requires="collector"]').forEach((n) => n.classList.add('hidden'));
+      }
+      return h;
+    })
+    .catch(() => ({}));
+
+  async function fetchVocabulary(lang) {
+    try {
+      const { ok, data } = await getJSON(`/api/signs?lang=${encodeURIComponent(lang)}`);
+      return ok ? data.signs || [] : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  // Segmented control ----------------------------------------------------
+  function segmented(root, initial, onChange) {
+    const buttons = Array.from(root.querySelectorAll('button[data-value]'));
+    const thumb = root.querySelector('.thumb');
+    let value = initial;
+
+    function layout() {
+      const active = buttons.find((b) => b.dataset.value === value) || buttons[0];
+      if (thumb && active) {
+        thumb.style.width = `${active.offsetWidth}px`;
+        thumb.style.transform = `translateX(${active.offsetLeft - 3}px)`;
+      }
+    }
+
+    function set(v, notify) {
+      value = v;
+      buttons.forEach((b) => {
+        const on = b.dataset.value === v;
+        b.setAttribute('aria-checked', String(on));
+        b.tabIndex = on ? 0 : -1;
+      });
+      layout();
+      if (notify && onChange) onChange(v);
+    }
+
+    buttons.forEach((b, i) => {
+      b.addEventListener('click', () => {
+        if (b.dataset.value !== value) set(b.dataset.value, true);
+      });
+      b.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        e.preventDefault();
+        const next = buttons[(i + (e.key === 'ArrowRight' ? 1 : buttons.length - 1)) % buttons.length];
+        next.focus();
+        set(next.dataset.value, true);
+      });
+    });
+
+    window.addEventListener('resize', layout);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
+    set(initial, false);
+    return { get value() { return value; }, set: (v) => set(v, false) };
+  }
+
+  // Landmark overlay -------------------------------------------------------
+  function drawLandmarks(canvas, video, landmarks) {
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cw = Math.max(1, Math.round(rect.width * dpr));
+    const ch = Math.max(1, Math.round(rect.height * dpr));
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw;
+      canvas.height = ch;
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, cw, ch);
+    if (!landmarks || !landmarks.length) return;
+
+    // Match the video box (object-fit: contain or cover).
+    let dx = 0;
+    let dy = 0;
+    let dw = cw;
+    let dh = ch;
+    if (video && video.videoWidth && video.videoHeight) {
+      const ar = video.videoWidth / video.videoHeight;
+      const cover = getComputedStyle(video).objectFit === 'cover';
+      if ((ar > cw / ch) !== cover) {
+        dh = cw / ar;
+        dy = (ch - dh) / 2;
+      } else {
+        dw = ch * ar;
+        dx = (cw - dw) / 2;
+      }
+    }
+    const X = (p) => dx + (1 - p.x) * dw; // video is mirrored
+    const Y = (p) => dy + p.y * dh;
+    const valid = (p) => p && !(p.x === 0 && p.y === 0);
+
+    const drawHand = (pts) => {
+      if (!pts || pts.length < 21 || !pts.some(valid)) return;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(255, 91, 20, 0.95)';
+      ctx.lineWidth = 3 * dpr;
+      ctx.shadowColor = 'rgba(255, 91, 20, 0.6)';
+      ctx.shadowBlur = 10 * dpr;
+      for (const [i, j] of HAND_CONNECTIONS) {
+        const a = pts[i];
+        const b = pts[j];
+        if (!valid(a) || !valid(b)) continue;
+        ctx.beginPath();
+        ctx.moveTo(X(a), Y(a));
+        ctx.lineTo(X(b), Y(b));
+        ctx.stroke();
+      }
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#ffffff';
+      for (const p of pts) {
+        if (!valid(p)) continue;
+        ctx.beginPath();
+        ctx.arc(X(p), Y(p), 3.5 * dpr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    };
+
+    if (landmarks.length >= 42) {
+      drawHand(landmarks.slice(0, 21));
+      drawHand(landmarks.slice(21, 42));
+    } else {
+      drawHand(landmarks);
+    }
+  }
+
+  function mountPlaceholderHand(id, pose) {
+    const svg = document.getElementById(id);
+    if (!svg || !window.EchoHand) return null;
+    const h = window.EchoHand.createHand(svg, {
+      cx: 150, cy: 262, scale: 340, stroke: 3, r: 4, glow: true, sway: 0.7,
+      color: '#ff5b14', joint: '#f5f5f7',
+    });
+    h.setPose(pose, 1);
+    return h;
+  }
+
+  // -----------------------------------------------------------------------
+  // On-device tracking (MediaPipe Holistic in WebAssembly)
+  // -----------------------------------------------------------------------
+  const MP_BASE = '/static/vendor/mediapipe';
+  const MP_VER = '1.2.3';
+  // Must match the server's LandmarkExtractor (config.yaml → landmarks).
+  const POSE_IDX = [0, 2, 5, 7, 8, 11, 12, 13, 14, 15, 16];
+  const FACE_IDX = [1, 33, 61, 199, 263, 291, 4, 13, 14, 78];
+  // Facial expression scores sent with each frame; the face is grammar in
+  // sign language (questions, feelings).  Order must match the server's
+  // echo/pipeline/expression.py FACE_CHANNELS.
+  const FACE_CHANNELS = [
+    'browInnerUp', 'browOuterUpLeft', 'browOuterUpRight', 'browDownLeft', 'browDownRight',
+    'eyeWideLeft', 'eyeWideRight', 'eyeSquintLeft', 'eyeSquintRight',
+    'mouthSmileLeft', 'mouthSmileRight', 'mouthFrownLeft', 'mouthFrownRight',
+    'jawOpen', 'mouthPucker', 'cheekPuff', 'noseSneerLeft', 'noseSneerRight',
+  ];
+  let trackerPromise = null;
+
+  function loadTracker() {
+    if (trackerPromise) return trackerPromise;
+    trackerPromise = (async () => {
+      if (typeof WebAssembly !== 'object') throw new Error('WebAssembly unavailable');
+      const mp = await import(`${MP_BASE}/vision_bundle.mjs?v=${MP_VER}`);
+      const fileset = {
+        wasmLoaderPath: `${MP_BASE}/vision_wasm_internal.js?v=${MP_VER}`,
+        wasmBinaryPath: `${MP_BASE}/vision_wasm_internal.wasm?v=${MP_VER}`,
+      };
+      const options = (delegate) => ({
+        baseOptions: { modelAssetPath: `${MP_BASE}/holistic_landmarker.task?v=${MP_VER}`, delegate },
+        runningMode: 'VIDEO',
+        minFaceDetectionConfidence: 0.5,
+        minFacePresenceConfidence: 0.5,
+        minPoseDetectionConfidence: 0.5,
+        minPosePresenceConfidence: 0.5,
+        minHandLandmarksConfidence: 0.5,
+        outputFaceBlendshapes: true,
+      });
+      let landmarker;
+      let delegate = 'GPU';
+      try {
+        landmarker = await mp.HolisticLandmarker.createFromOptions(fileset, options('GPU'));
+      } catch (_) {
+        delegate = 'CPU';
+        landmarker = await mp.HolisticLandmarker.createFromOptions(fileset, options('CPU'));
+      }
+      // Holistic looks for hands only around the body it found, so it misses
+      // hands when the shoulders are out of view, the person sits close, or a
+      // hand moves fast.  A dedicated hand tracker (its own palm detector)
+      // fills in whatever hand Holistic missed.
+      let hands = null;
+      const handOptions = (d) => ({
+        baseOptions: { modelAssetPath: `${MP_BASE}/hand_landmarker.task?v=${MP_VER}`, delegate: d },
+        runningMode: 'VIDEO',
+        numHands: 2,
+        minHandDetectionConfidence: 0.5,
+        minHandPresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5,
+      });
+      try {
+        hands = await mp.HandLandmarker.createFromOptions(fileset, handOptions(delegate));
+      } catch (_) {
+        try { hands = await mp.HandLandmarker.createFromOptions(fileset, handOptions('CPU')); } catch (__) { hands = null; }
+      }
+      const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+      // A wrist the body tracker places inside the picture: a hand may be there.
+      const wristInView = (p) => !!p && p.x > 0.02 && p.x < 0.98 && p.y > 0.02 && p.y < 0.98;
+
+      // --- Steadier points -------------------------------------------------
+      // One Euro filter (Casiez et al., CHI 2012): smooths jitter strongly
+      // while a point is still and hardly at all while it moves fast, so a
+      // still hand stops shimmering without making signs lag.
+      const MIN_CUTOFF = 1.2; // Hz — lower = steadier when still
+      const BETA = 1.5;       // how quickly smoothing backs off with speed
+      const D_CUTOFF = 1.0;
+      const alpha = (cutoff, dt) => 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
+      const N = 63 * 3;
+      const fx = new Float64Array(N);
+      const fdx = new Float64Array(N);
+      const live = new Uint8Array(63);   // point has a filter state
+      let lastT = 0;
+      const smooth = (vector, t) => {
+        const dt = lastT ? Math.min(0.2, Math.max(1e-3, (t - lastT) / 1000)) : 1 / 30;
+        lastT = t;
+        const ad = alpha(D_CUTOFF, dt);
+        for (let p = 0; p < 63; p += 1) {
+          const o = p * 3;
+          const present = vector[o] !== 0 || vector[o + 1] !== 0;
+          if (!present) { live[p] = 0; continue; }
+          if (!live[p]) {
+            live[p] = 1;
+            for (let c = 0; c < 3; c += 1) { fx[o + c] = vector[o + c]; fdx[o + c] = 0; }
+            continue;
+          }
+          for (let c = 0; c < 3; c += 1) {
+            const x = vector[o + c];
+            const dx = (x - fx[o + c]) / dt;
+            fdx[o + c] += ad * (dx - fdx[o + c]);
+            const a = alpha(MIN_CUTOFF + BETA * Math.abs(fdx[o + c]), dt);
+            fx[o + c] += a * (x - fx[o + c]);
+            vector[o + c] = r5(fx[o + c]);
+          }
+        }
+      };
+      // A hand lost for a frame or two is kept where it was, instead of
+      // blinking out and back in (the server also bridges short gaps).
+      const HOLD_FRAMES = 2;
+      const held = [null, null];
+      const missed = [0, 0];
+      const hold = (k, h) => {
+        if (h) { held[k] = h; missed[k] = 0; return h; }
+        if (held[k] && missed[k] < HOLD_FRAMES) { missed[k] += 1; return held[k]; }
+        held[k] = null;
+        return null;
+      };
+      /** Put hands from the hand tracker into the left/right slots Holistic left empty. */
+      const fillHands = (lh, rh, pose, found) => {
+        if (!found || !found.landmarks || !found.landmarks.length) return [lh, rh];
+        for (let k = 0; k < found.landmarks.length; k += 1) {
+          const h = found.landmarks[k];
+          if (!h || h.length !== 21) continue;
+          const w = h[0];
+          // Already tracked by Holistic? (same wrist)
+          if ((lh && dist2(lh[0], w) < 0.0025) || (rh && dist2(rh[0], w) < 0.0025)) continue;
+          let slot;
+          if (lh && !rh) slot = 'right';
+          else if (rh && !lh) slot = 'left';
+          else if (pose && pose[15] && pose[16]) {
+            // Pose 15/16 = the person's left/right wrist.
+            slot = dist2(pose[15], w) <= dist2(pose[16], w) ? 'left' : 'right';
+          } else {
+            // The hand model assumes a mirrored (selfie) image; ours is not
+            // mirrored, so its "Left" is the person's right hand.
+            const cat = found.handedness && found.handedness[k] && found.handedness[k][0];
+            slot = cat && cat.categoryName === 'Left' ? 'right' : 'left';
+          }
+          if (slot === 'left' && !lh) lh = h;
+          else if (slot === 'right' && !rh) rh = h;
+        }
+        return [lh, rh];
+      };
+
+      let lastTs = 0;
+      let noBody = 0;
+      const r5 = (v) => Math.round(v * 1e5) / 1e5;
+      const push = (out, p) => {
+        if (p) out.push(r5(p.x), r5(p.y), r5(p.z || 0));
+        else out.push(0, 0, 0);
+      };
+
+      return {
+        delegate,
+        handTracker: !!hands,
+        /** Track one video frame → { vector[189], points[42], hands } */
+        detect(video) {
+          let ts = performance.now();
+          if (ts <= lastTs) ts = lastTs + 1;
+          lastTs = ts;
+          const res = landmarker.detectForVideo(video, ts);
+          let lh = res.leftHandLandmarks && res.leftHandLandmarks[0];
+          let rh = res.rightHandLandmarks && res.rightHandLandmarks[0];
+          const pose = res.poseLandmarks && res.poseLandmarks[0];
+          // Ask the hand tracker only when a wrist is in the picture but its
+          // hand was missed (or there is no body to go by) — not every frame.
+          const missing = (!lh && (!pose || wristInView(pose[15]))) || (!rh && (!pose || wristInView(pose[16])));
+          // With no body in view at all, look for a hand only every 3rd frame.
+          noBody = pose ? 0 : noBody + 1;
+          if (hands && missing && (pose || noBody % 3 === 1)) {
+            try {
+              [lh, rh] = fillHands(lh, rh, pose, hands.detectForVideo(video, ts));
+            } catch (_) { /* keep what Holistic found */ }
+          }
+          lh = hold(0, lh);
+          rh = hold(1, rh);
+          const face = res.faceLandmarks && res.faceLandmarks[0];
+          const vector = [];
+          for (let i = 0; i < 21; i += 1) push(vector, lh && lh[i]);
+          for (let i = 0; i < 21; i += 1) push(vector, rh && rh[i]);
+          for (const i of POSE_IDX) push(vector, pose && pose[i]);
+          for (const i of FACE_IDX) push(vector, face && face[i]);
+          smooth(vector, ts);
+          const points = [];
+          for (let i = 0; i < 42; i += 1) points.push({ x: vector[i * 3], y: vector[i * 3 + 1] });
+          let expr = null;
+          const shapes = res.faceBlendshapes && res.faceBlendshapes[0];
+          if (face && shapes && shapes.categories) {
+            const byName = {};
+            for (const c of shapes.categories) byName[c.categoryName] = c.score;
+            expr = FACE_CHANNELS.map((n) => Math.round((byName[n] || 0) * 1000) / 1000);
+          }
+          // Hands at (or below) the bottom edge: signs get cut off there.  A wrist
+          // the body tracker places below the picture, or a hand touching the edge.
+          const lowWrist = (p, h) => !h && !!p && p.y > 0.97 && (p.visibility === undefined || p.visibility > 0.3);
+          const lowHand = (h) => !!h && h.some((q) => q.y > 0.97);
+          const low = !!pose && (lowWrist(pose[15], lh) || lowWrist(pose[16], rh)) || lowHand(lh) || lowHand(rh);
+          return { vector, points, hands: !!(lh || rh), low, face: expr, ts };
+        },
+      };
+    })();
+    return trackerPromise;
+  }
+
+  // -----------------------------------------------------------------------
+  // SignStream: camera → (tracking) → /ws/translate → predictions
+  // -----------------------------------------------------------------------
+  /**
+   * @param {object} o
+   *   video, canvas            elements
+   *   settingsMessage()        → { sign_language, target_languages, confidence_threshold }
+   *   onPrediction(payload)    every reply from the server
+   *   onConnection(state)      'connecting' | 'connected' | 'disconnected'
+   *   onMode(mode)             'loading' | 'device' | 'server'
+   *   showLandmarks()          → bool
+   */
+  function createSignStream(o) {
+    const video = o.video;
+    const capture = document.createElement('canvas');
+    const captureCtx = capture.getContext('2d');
+    let ws = null;
+    let reconnectTimer = null;
+    let reconnectDelay = 1000;
+    let active = false;
+    let mode = 'none';
+    let tracker = null;
+    let inFlight = 0;
+    let lastDetect = 0;
+    let lowAvg = 0;
+    let lowWarn = false;
+    let lastSend = 0;
+    let lastHands = false;
+    let trackErrors = 0;
+    let seq = 0;
+    let watchdog = null;
+    let loopToken = 0;
+    let sentAspect = 0;
+
+    // Camera height / width: the server needs it to see true hand proportions.
+    function aspectField(msg) {
+      if (video.videoWidth && video.videoHeight) {
+        const a = Math.round((video.videoHeight / video.videoWidth) * 1000) / 1000;
+        if (a !== sentAspect) {
+          msg.video_aspect = a;
+          sentAspect = a;
+        }
+      }
+      return msg;
+    }
+
+    const setMode = (m) => {
+      mode = m;
+      if (o.onMode) o.onMode(m);
+    };
+
+    function open() {
+      return ws && ws.readyState === WebSocket.OPEN;
+    }
+
+    function connect() {
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+      if (o.onConnection) o.onConnection('connecting');
+      ws = new WebSocket(wsUrl('/ws/translate'));
+      ws.binaryType = 'arraybuffer';
+      ws.onopen = () => {
+        if (o.onConnection) o.onConnection('connected');
+        inFlight = 0;
+        reconnectDelay = 1000;
+        sentAspect = 0;
+        sendSettings();
+      };
+      ws.onmessage = (evt) => {
+        let payload = null;
+        try {
+          payload = JSON.parse(evt.data);
+        } catch (_) {}
+        if (!payload || payload.status === 'settings_updated') return;
+        if (payload.type === 'sentence_final') {
+          // Unsolicited: a finished sentence, translated (and maybe AI-rewritten).
+          if (o.onSentenceFinal) o.onSentenceFinal(payload);
+          return;
+        }
+        inFlight = Math.max(0, inFlight - 1);
+        if (payload.error) {
+          if (payload.error === 'server_busy') reconnectDelay = Math.max(reconnectDelay, 5000);
+          const msg = SERVER_ERRORS[payload.error];
+          if (msg && payload.error !== 'invalid_landmarks') showToast(msg, 'error');
+          return;
+        }
+        if (mode === 'server' || payload.simulated) {
+          drawIfEnabled(payload.simulated && window.EchoHand
+            ? window.EchoHand.landmarksFor(window.EchoHand.POSES[payload.sign] ? payload.sign : 'hello')
+            : payload.landmarks || []);
+        }
+        if (o.onPrediction) o.onPrediction(payload);
+      };
+      ws.onclose = () => {
+        inFlight = 0;
+        if (o.onConnection) o.onConnection('disconnected');
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(connect, reconnectDelay);
+        reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+      };
+      ws.onerror = () => {};
+    }
+
+    function sendSettings() {
+      if (!open() || !o.settingsMessage) return;
+      ws.send(JSON.stringify(aspectField(o.settingsMessage())));
+    }
+
+    function drawIfEnabled(points) {
+      const show = o.showLandmarks ? o.showLandmarks() : true;
+      drawLandmarks(o.canvas, video, show ? points : []);
+    }
+
+    function armWatchdog() {
+      clearTimeout(watchdog);
+      watchdog = setTimeout(() => {
+        inFlight = 0;
+      }, 3000);
+    }
+
+    function stepDevice() {
+      const now = performance.now();
+      if (now - lastDetect < 30) return; // ≤ ~30 tracked frames per second
+      lastDetect = now;
+      let r;
+      try {
+        r = tracker.detect(video);
+        trackErrors = 0;
+      } catch (err) {
+        trackErrors += 1;
+        if (trackErrors > 8) {
+          console.warn('On-device tracking failed; using the server instead.', err);
+          setMode('server');
+        }
+        return;
+      }
+      drawIfEnabled(r.points);
+      // Smoothed over about a second, so the warning doesn't flicker.
+      lowAvg += ((r.low ? 1 : 0) - lowAvg) * 0.06;
+      if (lowAvg > 0.5) lowWarn = true;
+      else if (lowAvg < 0.2) lowWarn = false;
+      if (o.onHands) o.onHands(r.hands, lowWarn);
+      if (o.onTracked) o.onTracked(r);
+      // With no hands in view, a few frames per second are enough to reset.
+      const due = r.hands || lastHands || now - lastSend > 250;
+      lastHands = r.hands;
+      // Up to 4 frames on the way: a distant server must not cut the frame rate.
+      if (due && open() && inFlight < 4) {
+        const msg = { landmarks: r.vector, seq: (seq += 1) };
+        if (r.face) msg.face = r.face;
+        ws.send(JSON.stringify(aspectField(msg)));
+        inFlight += 1;
+        lastSend = now;
+        armWatchdog();
+      }
+    }
+
+    function stepServer() {
+      if (!open() || inFlight > 0) return;
+      const aspectMsg = aspectField({});
+      if (aspectMsg.video_aspect) ws.send(JSON.stringify(aspectMsg));
+      capture.width = 320;
+      capture.height = 240;
+      captureCtx.drawImage(video, 0, 0, 320, 240);
+      inFlight = 1;
+      armWatchdog();
+      capture.toBlob((blob) => {
+        if (!blob || !open()) {
+          inFlight = 0;
+          return;
+        }
+        ws.send(blob);
+      }, 'image/jpeg', 0.7);
+    }
+
+    function loop() {
+      const token = (loopToken += 1);
+      const next = () => {
+        if (!active || token !== loopToken) return;
+        if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(tick);
+        else requestAnimationFrame(tick);
+      };
+      const tick = () => {
+        if (!active || token !== loopToken) return;
+        if (video.videoWidth && video.readyState >= 2) {
+          if (mode === 'device' && tracker) stepDevice();
+          else if (mode === 'server') stepServer();
+        }
+        next();
+      };
+      next();
+    }
+
+    async function ensureTracker() {
+      if (tracker || mode === 'server') return;
+      setMode('loading');
+      try {
+        tracker = await loadTracker();
+        setMode('device');
+      } catch (err) {
+        console.warn('On-device tracking unavailable; using the server.', err);
+        setMode('server');
+      }
+    }
+
+    return {
+      connect,
+      sendSettings,
+      get mode() { return mode; },
+      get tracker() { return tracker; },
+      async start() {
+        active = true;
+        connect();
+        loop();
+        await ensureTracker();
+      },
+      stop() {
+        active = false;
+        loopToken += 1;
+        clearTimeout(watchdog);
+        inFlight = 0;
+        drawLandmarks(o.canvas, video, []);
+      },
+      simulate() {
+        connect();
+        const send = () => {
+          if (open()) ws.send(JSON.stringify({ simulate: true }));
+          else setTimeout(send, 200);
+        };
+        send();
+      },
+      reset() {
+        if (open()) ws.send(JSON.stringify({ reset: true }));
+      },
+    };
+  }
+
+  // -----------------------------------------------------------------------
+  // Speech out (queued) and speech in
+  // -----------------------------------------------------------------------
+  let voices = [];
+  function refreshVoices() {
+    try {
+      voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+    } catch (_) {
+      voices = [];
+    }
+  }
+  if ('speechSynthesis' in window) {
+    refreshVoices();
+    window.speechSynthesis.addEventListener('voiceschanged', refreshVoices);
+  }
+
+  function voiceFor(lang) {
+    if (!voices.length) refreshVoices();
+    const want = String(lang || 'en').toLowerCase();
+    const base = want.split('-')[0];
+    return (
+      voices.find((v) => v.lang.toLowerCase() === want) ||
+      voices.find((v) => v.lang.toLowerCase().replace('_', '-').startsWith(`${base}-`)) ||
+      voices.find((v) => v.lang.toLowerCase() === base) ||
+      null
+    );
+  }
+
+  let speaking = 0;
+  const speechListeners = new Set();
+  const notifySpeaking = () => speechListeners.forEach((fn) => fn(speaking > 0));
+  let currentAudio = null;
+
+  /**
+   * Say *text* in *lang*.  Uses a local voice when one exists for the
+   * language, otherwise the server's TTS.  Returns when finished.
+   * options.interrupt: stop anything already playing.
+   */
+  function speak(text, lang = 'en', options = {}) {
+    text = String(text || '').trim();
+    if (!text) return Promise.resolve();
+    const voice = 'speechSynthesis' in window ? voiceFor(lang) : null;
+    speaking += 1;
+    notifySpeaking();
+    const finish = () => {
+      speaking = Math.max(0, speaking - 1);
+      notifySpeaking();
+    };
+
+    if (voice) {
+      return new Promise((resolve) => {
+        if (options.interrupt) window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.voice = voice;
+        u.lang = voice.lang;
+        u.rate = 1.0;
+        const done = () => {
+          finish();
+          resolve();
+        };
+        u.onend = done;
+        u.onerror = done;
+        window.speechSynthesis.speak(u);
+      });
+    }
+
+    return (async () => {
+      try {
+        const res = await fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: text.slice(0, 500), lang: String(lang).split('-')[0] === 'zh' ? 'zh-CN' : String(lang).split('-')[0] }),
+        });
+        if (res.ok && (res.headers.get('content-type') || '').includes('audio')) {
+          const url = URL.createObjectURL(await res.blob());
+          if (options.interrupt && currentAudio) currentAudio.pause();
+          await new Promise((resolve) => {
+            const audio = new Audio(url);
+            currentAudio = audio;
+            audio.onended = resolve;
+            audio.onerror = resolve;
+            audio.onpause = resolve;
+            audio.play().catch(resolve);
+          });
+          URL.revokeObjectURL(url);
+        } else {
+          showToast('Speech isn’t available for that language here.', 'error');
+        }
+      } catch (_) {
+        showToast('Speech isn’t available right now.', 'error');
+      } finally {
+        finish();
+      }
+    })();
+  }
+
+  /** Continuous speech recognition (Chrome, Edge, Safari). */
+  function createListener(o) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return null;
+    let rec = null;
+    let wanted = false;
+    let paused = false;
+    let lang = o.lang || 'en-US';
+    let restartTimer = null;
+
+    function begin() {
+      if (rec) return;
+      rec = new SR();
+      rec.lang = lang;
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+      rec.onstart = () => o.onState && o.onState('listening');
+      rec.onresult = (e) => {
+        if (paused) return;
+        let interim = '';
+        for (let i = e.resultIndex; i < e.results.length; i += 1) {
+          const r = e.results[i];
+          const t = r[0].transcript;
+          if (r.isFinal) {
+            if (t.trim() && o.onFinal) o.onFinal(t.trim());
+          } else {
+            interim += t;
+          }
+        }
+        if (o.onInterim) o.onInterim(interim.trim());
+      };
+      rec.onerror = (e) => {
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+          wanted = false;
+          if (o.onState) o.onState('denied');
+        } else if (e.error === 'network') {
+          if (o.onState) o.onState('network');
+        }
+      };
+      rec.onend = () => {
+        rec = null;
+        if (o.onInterim) o.onInterim('');
+        if (wanted && !paused) {
+          clearTimeout(restartTimer);
+          restartTimer = setTimeout(begin, 250); // Chrome stops after silence
+        } else if (!wanted && o.onState) {
+          o.onState('off');
+        }
+      };
+      try {
+        rec.start();
+      } catch (_) {
+        rec = null;
+      }
+    }
+
+    return {
+      start() {
+        wanted = true;
+        paused = false;
+        begin();
+      },
+      stop() {
+        wanted = false;
+        clearTimeout(restartTimer);
+        if (rec) rec.stop();
+        else if (o.onState) o.onState('off');
+      },
+      /** Ignore the microphone while Echo itself is talking. */
+      pause() {
+        if (paused) return;
+        paused = true;
+        if (rec) rec.abort();
+      },
+      resume() {
+        if (!paused) return;
+        paused = false;
+        if (wanted) begin();
+      },
+      setLang(next) {
+        lang = next;
+        if (rec) {
+          rec.onend = null;
+          rec.abort();
+          rec = null;
+          if (wanted && !paused) begin();
+        }
+      },
+      get active() { return wanted; },
+    };
+  }
+
+  window.Echo = {
+    LANG_NAMES,
+    SERVER_ERRORS,
+    showToast,
+    loadSettings,
+    saveSettings,
+    formatSign,
+    wsUrl,
+    el,
+    getJSON,
+    healthPromise,
+    fetchVocabulary,
+    segmented,
+    drawLandmarks,
+    mountPlaceholderHand,
+    loadTracker,
+    createSignStream,
+    speech: {
+      speak,
+      createListener,
+      onSpeakingChange(fn) {
+        speechListeners.add(fn);
+        return () => speechListeners.delete(fn);
+      },
+      get supportedListening() {
+        return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+      },
+    },
+  };
+})();
