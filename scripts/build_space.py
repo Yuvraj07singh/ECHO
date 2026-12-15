@@ -1,16 +1,18 @@
 #!/usr/bin/env python
-"""Assemble the public Hugging Face Space for Echo in ``deploy/hf-space/``.
+"""Assemble Echo's public server: ``deploy/render/`` (default) or ``deploy/hf-space/``.
 
 Only what the public server needs goes in: the ``echo`` package, the web
 pages, the installed models (ONNX + their .json/.npz), the server launcher and
 a slim Dockerfile. Nothing from ``data/`` (recordings, custom signs, training
 sets, checkpoints) is copied, so no personal or dataset files can leak.
 
-    python scripts/build_space.py            # build deploy/hf-space/
-    python scripts/build_space.py --check    # build, then list what's inside
+    python scripts/build_space.py                 # build deploy/render/ (Render free web service)
+    python scripts/build_space.py --target hf     # build deploy/hf-space/ (needs Hugging Face PRO)
+    python scripts/build_space.py --check         # build, then list what's inside
 
 Deploying (only after the owner says go):
-    hf upload <user>/echo deploy/hf-space . --repo-type space
+    Render: push deploy/render/ to the repo's ``deploy`` branch; Render builds it (render.yaml).
+    Hugging Face: hf upload <user>/echo deploy/hf-space . --repo-type space
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "deploy" / "hf-space"
+SOURCE_URL = "https://github.com/Yuvraj07singh/ECHO"
 
 # Runtime only: no torch, no training libraries, no MediaPipe/OpenCV (the browser tracks hands;
 # server-side tracking and contributions are switched off on the public server).
@@ -41,13 +43,50 @@ deep-translator==1.11.4
 gtts==2.5.4
 """
 
-DOCKERFILE = """\
-# Echo on Hugging Face Spaces (Docker SDK, free CPU: 2 vCPU, 16 GB RAM)
+# Public-server settings. Contributions, server-side camera tracking, session recording and
+# AI sentence rewriting are off; every camera frame stays in the visitor's browser.
+PUBLIC_ENV = {
+    "ECHO_PUBLIC": "1",
+    "ECHO_CONFIG": "/app/config.yaml",
+    "ECHO_DATA_DIR": "/app/data",
+    "ECHO_ENABLE_COLLECTOR": "false",
+    "ECHO_REVIEW_REQUIRED": "true",
+    "ECHO_ENABLE_SIMULATION": "false",
+    "ECHO_MAX_SERVER_TRACKING": "0",
+    "ECHO_RECORD_SESSIONS": "0",
+    "ECHO_AI_SENTENCES": "0",
+    "ECHO_LOG_LEVEL": "warning",
+    "ECHO_SOURCE_URL": SOURCE_URL,
+    "FORWARDED_ALLOW_IPS": "*",
+}
+
+TARGETS = {
+    # Render free web service: 512 MB RAM, 0.1 CPU; the port comes from $PORT.
+    "render": {
+        "out": "render",
+        "header": "# Echo on Render (free web service, Docker)",
+        "env": {"ECHO_HOSTING": "Render", "ECHO_MAX_SESSIONS": "4"},
+        "port": "${PORT:-10000}",
+    },
+    # Hugging Face Docker Space (cpu-basic now needs a PRO subscription); runs as uid 1000 on port 7860.
+    "hf": {
+        "out": "hf-space",
+        "header": "# Echo on Hugging Face Spaces (Docker SDK)",
+        "env": {"ECHO_HOSTING": "Hugging Face Spaces", "ECHO_MAX_SESSIONS": "6",
+                "ECHO_FRAME_ANCESTORS": "https://huggingface.co"},
+        "port": "7860",
+    },
+}
+
+
+def dockerfile(target: dict) -> str:
+    env = {**PUBLIC_ENV, **target["env"]}
+    env_lines = " \\\n    ".join(f"{k}={v}" for k, v in env.items())
+    return f"""{target["header"]}
 FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# Spaces run the container as uid 1000
 RUN useradd --create-home --uid 1000 user
 WORKDIR /app
 COPY requirements.txt ./
@@ -56,25 +95,37 @@ COPY --chown=user . .
 RUN mkdir -p /app/data /app/logs && chown -R user:user /app/data /app/logs
 USER user
 
-# Public-server settings. Contributions, server-side camera tracking, session recording and
-# AI sentence rewriting are off; every camera frame stays in the visitor's browser.
-ENV ECHO_PUBLIC=1 \\
-    ECHO_CONFIG=/app/config.yaml \\
-    ECHO_DATA_DIR=/app/data \\
-    ECHO_ENABLE_COLLECTOR=false \\
-    ECHO_REVIEW_REQUIRED=true \\
-    ECHO_ENABLE_SIMULATION=false \\
-    ECHO_MAX_SERVER_TRACKING=0 \\
-    ECHO_MAX_SESSIONS=6 \\
-    ECHO_RECORD_SESSIONS=0 \\
-    ECHO_AI_SENTENCES=0 \\
-    ECHO_LOG_LEVEL=warning \\
-    ECHO_FRAME_ANCESTORS=https://huggingface.co \\
-    ECHO_SOURCE_URL=https://github.com/Yuvraj07singh/ECHO \\
-    FORWARDED_ALLOW_IPS=*
+# Public-server settings: contributions, server-side camera tracking, recording and AI rewriting off.
+ENV {env_lines}
 
-EXPOSE 7860
-CMD ["python", "scripts/run_server.py", "--host", "0.0.0.0", "--port", "7860", "--no-reload"]
+EXPOSE {target["port"].split(":-")[-1].rstrip("}")}
+CMD ["sh", "-c", "exec python scripts/run_server.py --host 0.0.0.0 --port {target["port"]} --no-reload"]
+"""
+
+
+RENDER_YAML = """\
+# Render Blueprint: one free Docker web service built from this branch.
+services:
+  - type: web
+    name: echo-sign
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+"""
+
+DEPLOY_README = """\
+# Echo: deploy build
+
+This branch is **generated** by `scripts/build_space.py` from the `main` branch: the server code,
+web pages and trained models, with a Dockerfile for Render's free web service (`render.yaml`).
+Don't edit it by hand; change `main` and rebuild.
+
+Source code and documentation: """ + SOURCE_URL + """
+
+Some models learned from datasets licensed for **non-commercial use only** (ASL Citizen, WLASL);
+Echo is free and non-commercial. Code: MIT.
 """
 
 CARD = """\
@@ -112,7 +163,9 @@ def copy_tree(src: Path, dst: Path) -> None:
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".pytest_cache"))
 
 
-def build() -> Path:
+def build(name: str = "render") -> Path:
+    target = TARGETS[name]
+    OUT = ROOT / "deploy" / target["out"]
     if OUT.exists():
         shutil.rmtree(OUT)  # only ever our own build folder
     OUT.mkdir(parents=True)
@@ -127,8 +180,12 @@ def build() -> Path:
         if f.is_file() and f.suffix in MODEL_SUFFIXES:
             shutil.copy2(f, OUT / "models" / f.name)
     (OUT / "requirements.txt").write_text(REQUIREMENTS, encoding="utf-8")
-    (OUT / "Dockerfile").write_text(DOCKERFILE, encoding="utf-8")
-    (OUT / "README.md").write_text(CARD, encoding="utf-8")
+    (OUT / "Dockerfile").write_text(dockerfile(target), encoding="utf-8", newline="\n")
+    if name == "render":
+        (OUT / "render.yaml").write_text(RENDER_YAML, encoding="utf-8", newline="\n")
+        (OUT / "README.md").write_text(DEPLOY_README, encoding="utf-8")
+    else:
+        (OUT / "README.md").write_text(CARD, encoding="utf-8")
     (OUT / ".dockerignore").write_text("**/__pycache__\n**/*.pyc\n", encoding="utf-8")
     return OUT
 
@@ -152,9 +209,10 @@ def check(out: Path) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--target", choices=sorted(TARGETS), default="render")
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
-    out = build()
+    out = build(args.target)
     print(f"built {out}")
     return check(out) if args.check else 0
 

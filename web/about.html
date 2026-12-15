@@ -127,9 +127,9 @@
             <b>Contributions are off.</b> This server doesn't accept recorded signs.
           </li>
           {% endif %}
-          {% if public %}
+          {% if public and hosting %}
           <li>
-            <b>Hosting.</b> Echo runs on Hugging Face Spaces. Like any website host, Hugging Face may keep standard
+            <b>Hosting.</b> Echo runs on {{ hosting }}. Like any website host, {{ hosting }} may keep standard
             connection logs (such as IP addresses) under its own privacy policy.
           </li>
           {% endif %}

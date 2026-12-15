@@ -108,4 +108,5 @@ def page_context(config: dict[str, Any]) -> dict[str, Any]:
         "contact_email": os.environ.get("ECHO_CONTACT_EMAIL", "").strip(),
         "source_url": os.environ.get("ECHO_SOURCE_URL", "").strip(),
         "public": os.environ.get("ECHO_PUBLIC") == "1",
+        "hosting": os.environ.get("ECHO_HOSTING", "").strip(),
     }
