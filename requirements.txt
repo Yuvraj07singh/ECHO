@@ -1,0 +1,37 @@
+# ECHO — pinned dependencies (versions the test suite passes against, Python 3.13)
+# CPU-only PyTorch for servers:
+#   pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+
+# --- serving ---
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+websockets==17.4
+jinja2==3.1.6
+python-multipart==0.0.34
+aiofiles==25.1.0
+pyyaml==6.0.4
+
+# --- vision / inference ---
+mediapipe==1.2.3
+opencv-python==5.1.0.95
+numpy==2.5.5
+onnxruntime==1.32.0
+torch==2.15.0
+
+# --- translation / speech ---
+deep-translator==1.11.4
+gtts==2.5.4
+pyttsx3==2.99
+
+# --- training & evaluation ---
+torchvision==0.29.2
+onnx==1.23.2
+pandas==3.1.1
+pyarrow==26.0.1
+scikit-learn==1.9.1
+matplotlib==3.11.2
+seaborn==0.13.2
+tqdm==4.70.1
+
+# --- optional: natural-English sentences (ECHO_AI_SENTENCES=1) ---
+anthropic==2.17.0

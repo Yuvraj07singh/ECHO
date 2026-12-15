@@ -1,0 +1,37 @@
+# --- Python / tooling ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+.venv-*/
+venv/
+
+# --- Local data: datasets, recordings, custom signs, checkpoints (large and/or personal) ---
+data/
+logs/
+
+# --- Trained models (~100 MB): published in the Hugging Face Space, see models/README.md ---
+models/*
+!models/README.md
+
+# --- Generated builds ---
+deploy/
+dist/
+build/
+
+# --- Secrets: never commit ---
+.env
+.env.*
+*.key
+kaggle.json
+token
+
+# --- OS / editors ---
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

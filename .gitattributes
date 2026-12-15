@@ -1,0 +1,13 @@
+# Normalise text files to LF in the repository
+* text=auto
+# Shell scripts must keep LF line endings (Git Bash breaks on CRLF)
+*.sh  text eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+# Binary assets
+*.wasm  binary
+*.task  binary
+*.npz   binary
+*.npy   binary
+*.onnx  binary
+*.woff2 binary

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Echo — About, accuracy &amp; privacy</title>
+  <meta name="description" content="What Echo is, how accurate it really is, what happens to your camera and words, and the sign-language datasets it learned from." />
+  <meta name="theme-color" content="#f5f5f2" />
+  <link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230c0c0d'/%3E%3Ccircle cx='8' cy='12' r='2.6' fill='%23ff5b14'/%3E%3Cpath d='M12 7.5a6 6 0 0 1 0 9M15.5 4.5a10 10 0 0 1 0 15' stroke='white' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=3.1" />
+</head>
+<body data-page="about">
+  <header class="site-nav">
+    <div class="wrap">
+      <a href="/" class="brand" aria-label="Echo home">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="7.5" cy="12" r="3" fill="#ff5b14" />
+          <path d="M12.5 6.5a7.5 7.5 0 0 1 0 11M16.5 3a12.5 12.5 0 0 1 0 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+        </svg>
+        Echo
+      </a>
+      <nav aria-label="On this page">
+        <a href="#accuracy">Accuracy</a>
+        <a href="#privacy">Privacy</a>
+        <a href="#credits">Credits</a>
+      </nav>
+      <a href="/talk" class="btn btn-ink btn-sm">Open Echo</a>
+    </div>
+  </header>
+
+  <main class="about">
+    <section class="section-tight">
+      <div class="wrap prose">
+        <p class="eyebrow">About Echo</p>
+        <h1 class="headline">An experiment,<br /><span class="dim">told honestly.</span></h1>
+        <p class="subhead">
+          Echo turns American and Indian Sign Language into speech and text, and speech into captions, in the browser.
+          It is a student project, it is <b>experimental</b>, and it makes mistakes.
+        </p>
+        <div class="callout">
+          <b>Not an interpreter.</b> Echo is not a substitute for a qualified sign language interpreter.
+          Don't rely on it for medical, legal, emergency or other important conversations.
+        </div>
+      </div>
+    </section>
+
+    <section class="section-tight about-block" id="accuracy">
+      <div class="wrap prose">
+        <h2>How accurate is it?</h2>
+        <p>
+          These numbers come from each model's own test, read live from the installed models.
+          The tests use recordings, not a live camera; with your camera, light and signing style, expect it to be
+          <b>less accurate than this</b>, especially for signs in a row.
+        </p>
+        {% if accuracy %}
+        <div class="table-scroll">
+          <table class="acc-table">
+            <thead>
+              <tr><th scope="col">Language</th><th scope="col">What</th><th scope="col">Result</th><th scope="col">Tested on</th></tr>
+            </thead>
+            <tbody>
+              {% for row in accuracy %}
+              <tr>
+                <td>{{ row.language }}</td>
+                <td>{{ row.task }}</td>
+                <td class="acc-result">{{ row.result }}</td>
+                <td class="acc-test">{{ row.test }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p>No trained models are installed on this server.</p>
+        {% endif %}
+        <p class="muted-note">
+          In short: single signs work well, signs in a row are hard, and real conversations are harder still.
+          Indian Sign Language has very little open training data, which is the biggest limit.
+        </p>
+      </div>
+    </section>
+
+    <section class="section-tight about-block" id="privacy">
+      <div class="wrap prose">
+        <h2>Privacy</h2>
+        <ul class="facts">
+          <li>
+            <b>Your video stays on your device.</b>
+            Your browser finds the positions of your hands, arms and a few face points (facial expression is part
+            of sign language) and sends only those numbers to Echo.
+            {% if server_tracking %}
+            If your browser can't do that, small camera pictures are sent instead and processed in memory.
+            {% else %}
+            Camera pictures are never sent to this server.
+            {% endif %}
+          </li>
+          <li>
+            <b>Nothing you sign is stored.</b>
+            {% if recording %}
+            This server has session recording switched <b>on</b> for testing: hand positions (never video) are saved
+            so the developer can improve Echo.
+            {% else %}
+            The hand positions are used to recognise signs and then thrown away. No recordings, no accounts.
+            {% endif %}
+          </li>
+          <li>
+            <b>Some features use Google.</b>
+            Translating into another spoken language uses Google Translate (or MyMemory when Google is busy), so the
+            words being translated are sent to that service. Free translation can be wrong; if no safe translation
+            is found, Echo shows the English.
+            If your device has no voice for a language, the spoken audio comes from Google text-to-speech.
+            Live captions use your browser's own speech recognition (in Chrome this sends your voice to Google).
+          </li>
+          {% if ai_sentences %}
+          <li>
+            <b>AI sentence rewriting is on.</b> Finished sentences are sent to Anthropic's Claude to be rewritten
+            as natural English.
+          </li>
+          {% endif %}
+          <li>
+            <b>Settings stay in your browser.</b> Your choices (language, voice, captions) are saved in your
+            browser's local storage, not on the server.
+          </li>
+          {% if not collector_enabled %}
+          <li>
+            <b>Contributions are off.</b> This server doesn't accept recorded signs.
+          </li>
+          {% endif %}
+          {% if public %}
+          <li>
+            <b>Hosting.</b> Echo runs on Hugging Face Spaces. Like any website host, Hugging Face may keep standard
+            connection logs (such as IP addresses) under its own privacy policy.
+          </li>
+          {% endif %}
+        </ul>
+      </div>
+    </section>
+
+    <section class="section-tight about-block" id="credits">
+      <div class="wrap prose">
+        <h2>Credits</h2>
+        <p>Echo learned from sign-language datasets recorded by Deaf signers and researchers. Thank you.</p>
+        <h3>Indian Sign Language</h3>
+        <ul class="credits">
+          <li><b>INCLUDE</b>: Sridhar, Ganesan, Kumar &amp; Khapra, ACM Multimedia 2020 (AI4Bharat / IIT Madras). CC BY 4.0. Poses via AI4Bharat OpenHands.</li>
+          <li><b>ISL-CSLTR</b>: Indian Sign Language continuous sentences (Mendeley Data). CC BY 4.0.</li>
+          <li><b>CISLR</b>: IIT Kanpur, EMNLP 2022. AFL-3.0.</li>
+          <li><b>Kaggle ISL sets</b>: prasadshet (MIT), swaptr (MIT), biswajit002 (MIT), eraakash (CC BY-SA 4.0), kartik2112 (ODbL 1.0), priyavshah (CC0 1.0).</li>
+        </ul>
+        <h3>American Sign Language</h3>
+        <ul class="credits">
+          <li><b>PopSign ASL v1.0 / Google Isolated Sign Language Recognition</b>: Georgia Tech &amp; Deaf Professional Arts Network. CC BY 4.0.</li>
+          <li><b>Google ASL Fingerspelling Recognition</b>: Google, Deaf Professional Arts Network, Rochester Institute of Technology. CC BY 4.0.</li>
+          <li><b>ASL Citizen</b>: Microsoft Research, 2023. Research licence, non-commercial use only.</li>
+          <li><b>WLASL</b>: Li et al., WACV 2020. Computational Use of Data Agreement, non-commercial use only.</li>
+        </ul>
+        <h3>Hand shapes</h3>
+        <ul class="credits">
+          <li><b>HaGRID</b>: Kapitanov et al. CC BY-SA 4.0 variant.</li>
+        </ul>
+        {% if non_commercial %}
+        <p class="muted-note">
+          Some of Echo's models learned from data licensed for non-commercial use only (ASL Citizen, WLASL, and
+          models started from them). Echo is a free, non-commercial project; these models may not be used commercially.
+        </p>
+        {% endif %}
+        <h3>Software</h3>
+        <p>
+          Hand tracking by Google MediaPipe (Apache 2.0). Models run with ONNX Runtime (MIT), served by FastAPI (MIT).
+          Geist font by Vercel (SIL Open Font License).
+        </p>
+      </div>
+    </section>
+
+    {% if contact_email or source_url %}
+    <section class="section-tight about-block" id="contact">
+      <div class="wrap prose">
+        <h2>Contact</h2>
+        <p>
+          {% if contact_email %}Questions, mistakes, or a request about your data: <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>.{% endif %}
+          {% if source_url %}Source code: <a href="{{ source_url }}" rel="noopener">{{ source_url }}</a>.{% endif %}
+        </p>
+      </div>
+    </section>
+    {% endif %}
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>© 2026 Echo · experimental, non-commercial</span>
+      <nav aria-label="Footer">
+        <a href="/talk">Talk</a>
+        <a href="/translator">Translate</a>
+        <a href="/signs">Sign dictionary</a>
+        <a href="/status">Status</a>
+        <a href="/about">About &amp; privacy</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

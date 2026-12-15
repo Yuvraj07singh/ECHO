@@ -1,0 +1,32 @@
+services:
+  echo-server:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: echo-translator
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../data:/app/data
+      - ../models:/app/models:ro
+      - ../logs:/app/logs
+    environment:
+      - ECHO_CONFIG=/app/config.yaml
+      - ECHO_LOG_LEVEL=INFO
+      - ECHO_MAX_SESSIONS=32
+      - ECHO_ENABLE_SIMULATION=false
+      # Community contributions: consent + review before anything goes live.
+      - ECHO_ENABLE_COLLECTOR=true
+      - ECHO_REVIEW_REQUIRED=true
+      # Long random secret for the /review page (e.g. `openssl rand -hex 24`).
+      - ECHO_ADMIN_TOKEN=${ECHO_ADMIN_TOKEN:?set ECHO_ADMIN_TOKEN}
+      # Add your public origin(s) if the UI is served from a different host:
+      # - ECHO_CORS_ORIGINS=https://translate.example.com
+      # Trust X-Forwarded-* from your reverse proxy (TLS termination):
+      - FORWARDED_ALLOW_IPS=*
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
+          memory: 4g

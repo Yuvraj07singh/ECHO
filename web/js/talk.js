@@ -1,0 +1,445 @@
+/**
+ * Echo — Talk: a two-way conversation.
+ *
+ *   Signer  → camera → recognised signs → spoken aloud (hearing person's language)
+ *   Hearing → microphone → live captions for the signer (or typed replies)
+ *
+ * Nothing is stored: the conversation lives only in this page.
+ */
+(() => {
+  'use strict';
+
+  const E = window.Echo;
+  const { el, formatSign, showToast } = E;
+  const $ = (id) => document.getElementById(id);
+
+  const settings = E.loadSettings();
+  const video = $('talk-video');
+  const canvas = $('talk-canvas');
+  const thread = $('thread');
+  const threadEmpty = $('thread-empty');
+  const interimEl = $('interim');
+  const micBtn = $('mic-btn');
+  const micLabel = $('mic-label');
+  const micNote = $('mic-note');
+  const hearingSelect = $('hearing-lang');
+  const speakToggle = $('speak-signs-toggle');
+  const nowBox = $('talk-now');
+  const nowSign = $('talk-now-sign');
+  const camChip = $('talk-cam-chip');
+  const handsChip = $('talk-hands-chip');
+  const trackChip = $('talk-tracking-chip');
+  const placeholder = $('talk-placeholder');
+  const camBtn = $('talk-cam-btn');
+
+  const GROUP_WINDOW_MS = 6000; // signs this close together form one message
+
+  let stream = null;
+  let lastMsg = null;           // { role, node, words[], spoken[], at }
+  let nowTimer = null;
+
+  // ---------------------------------------------------------------------
+  // Languages
+  // ---------------------------------------------------------------------
+  const options = Array.from(hearingSelect.options).map((o) => o.value);
+  function defaultHearingLang() {
+    const nav = (navigator.language || '').toLowerCase();
+    const exact = options.find((v) => v.toLowerCase() === nav);
+    if (exact) return exact;
+    if (settings.signLanguage === 'isl') return nav.startsWith('hi') ? 'hi-IN' : 'en-IN';
+    const base = options.find((v) => v.toLowerCase().startsWith(`${nav.split('-')[0]}-`));
+    return base || 'en-US';
+  }
+  if (!options.includes(settings.hearingLang)) settings.hearingLang = defaultHearingLang();
+  hearingSelect.value = settings.hearingLang;
+
+  /** Translation code the server understands for the hearing language. */
+  function translationCode() {
+    const v = settings.hearingLang;
+    if (v.startsWith('zh')) return 'zh-CN';
+    return v.split('-')[0];
+  }
+
+  // ---------------------------------------------------------------------
+  // Sign → speech
+  // ---------------------------------------------------------------------
+  const signStream = E.createSignStream({
+    video,
+    canvas,
+    settingsMessage: () => {
+      const code = translationCode();
+      return {
+        sign_language: settings.signLanguage,
+        // English needs no translation: ask for none.
+        target_languages: code === 'en' ? [] : [code],
+        confidence_threshold: settings.confidenceThreshold,
+        fluent: settings.fluent !== false,
+      };
+    },
+    showLandmarks: () => settings.showLandmarks,
+    onConnection: (state) => {
+      $('talk-ws-dot').className = `dot ${state}`;
+      $('talk-ws-text').textContent = state === 'connected' ? 'Connected' : state === 'connecting' ? 'Connecting' : 'Offline';
+    },
+    onMode: (mode) => {
+      const labels = { loading: 'Loading hand tracking…', device: 'On-device tracking', server: 'Server tracking' };
+      trackChip.textContent = labels[mode] || '';
+      trackChip.classList.toggle('hidden', !labels[mode]);
+      trackChip.title = mode === 'device' ? 'Video stays on this device. Only hand positions are sent.' : '';
+    },
+    onHands: (has, low) => {
+      handsChip.textContent = low ? 'Hands too low: move back a little' : has ? 'Hands tracked' : 'No hands';
+      handsChip.className = low ? 'chip warn' : has ? 'chip ok' : 'chip';
+    },
+    onPrediction: handlePrediction,
+    onSentenceFinal: handleSentenceFinal,
+  });
+
+  E.segmented($('talk-sign-lang'), settings.signLanguage, (v) => {
+    settings.signLanguage = v;
+    E.saveSettings(settings);
+    signStream.sendSettings();
+    showToast(v === 'isl' ? 'Watching for Indian Sign Language' : 'Watching for American Sign Language', 'info');
+  });
+
+  const speakMode = $('speak-mode');
+  if (!['sentence', 'word'].includes(settings.speakMode)) settings.speakMode = 'sentence';
+  speakMode.value = settings.speakMode;
+  speakMode.addEventListener('change', () => {
+    settings.speakMode = speakMode.value;
+    E.saveSettings(settings);
+  });
+
+  const fluentToggle = $('fluent-toggle');
+  fluentToggle.checked = settings.fluent !== false;
+  fluentToggle.addEventListener('change', () => {
+    settings.fluent = fluentToggle.checked;
+    E.saveSettings(settings);
+    signStream.sendSettings();
+  });
+
+  speakToggle.checked = settings.speakSigns !== false;
+  speakToggle.addEventListener('change', () => {
+    settings.speakSigns = speakToggle.checked;
+    E.saveSettings(settings);
+  });
+
+  function showNow(word) {
+    nowSign.textContent = word;
+    nowBox.classList.remove('empty');
+    clearTimeout(nowTimer);
+    nowTimer = setTimeout(() => nowBox.classList.add('empty'), 1600);
+  }
+
+  // The server decides when a sign counts: held steadily, said once per
+  // hold, and again only after the hand drops or relaxes.  Only those
+  // committed signs are spoken; everything else is just shown.
+  function handlePrediction(data) {
+    if (data.sentence) finishSentence(data.sentence);
+    if (data.retract) retractWord(formatSign(data.retract));
+    if (!data.sign) return;
+    const word = formatSign(data.sign);
+    showNow(word);
+    if (data.commit !== true) return;
+
+    const code = translationCode();
+    let spoken = word;
+    if (code !== 'en' && data.translation && data.translation[code]) spoken = data.translation[code];
+    addSignWord(word, spoken);
+    if (speakToggle.checked && settings.speakMode === 'word') E.speech.speak(spoken, settings.hearingLang);
+  }
+
+  // ---------------------------------------------------------------------
+  // Sentences: when the signer pauses, the words become one sentence.
+  // The face adds the grammar: raised brows = a question, plus feelings.
+  // ---------------------------------------------------------------------
+  const MOODS = { happy: 'Happy', sad: 'Sad', surprised: 'Surprised', angry: 'Upset' };
+  const waiting = new Map(); // sentence id -> { msg, timer, spoken }
+
+  function sayOnce(entry, text) {
+    if (!entry || entry.spoken) return;
+    entry.spoken = true;
+    clearTimeout(entry.timer);
+    if (speakToggle.checked && settings.speakMode !== 'word' && text) E.speech.speak(text, settings.hearingLang);
+  }
+
+  function setSub(msg, text) {
+    let sub = msg.node.querySelector('.msg-sub');
+    if (!text) {
+      if (sub) sub.remove();
+      return;
+    }
+    if (!sub) {
+      sub = el('p', 'msg-sub');
+      msg.node.append(sub);
+    }
+    sub.textContent = text;
+  }
+
+  function finishSentence(s) {
+    const msg = lastMsg && lastMsg.role === 'signer' && !lastMsg.done ? lastMsg : null;
+    if (!msg || !s.text) return;
+    msg.done = true;
+    msg.node.querySelector('.msg-text').textContent = s.text;
+    const meta = msg.node.querySelector('.msg-meta');
+    if (s.question) meta.append(el('span', 'tag-face', s.question === 'wh' ? 'Asking' : 'Question'));
+    if (s.mood && MOODS[s.mood]) meta.append(el('span', `tag-face mood-${s.mood}`, MOODS[s.mood]));
+    msg.node.dataset.sentence = String(s.id);
+    scrollToEnd();
+
+    const code = translationCode();
+    const entry = { msg, spoken: false, timer: null };
+    if (!s.ai && code === 'en') {
+      sayOnce(entry, s.text);
+      return;
+    }
+    // Wait briefly for the whole-sentence translation / AI wording.
+    const fallback = code === 'en' ? s.text : msg.spoken.join(' ');
+    entry.timer = setTimeout(() => {
+      waiting.delete(s.id);
+      sayOnce(entry, fallback);
+    }, 4000);
+    waiting.set(s.id, entry);
+  }
+
+  function handleSentenceFinal(p) {
+    const entry = waiting.get(p.id);
+    const node = thread.querySelector(`[data-sentence="${Number(p.id)}"]`);
+    if (!node) return;
+    const msg = entry ? entry.msg : { node, spoken: [] };
+    if (p.source === 'ai' && p.text) {
+      node.querySelector('.msg-text').textContent = p.text;
+      node.classList.add('ai-worded');
+    }
+    const code = translationCode();
+    const translated = code !== 'en' && p.translation ? p.translation[code] : '';
+    if (code !== 'en') setSub(msg, translated || '');
+    if (entry) {
+      waiting.delete(p.id);
+      sayOnce(entry, code === 'en' ? p.text : translated || (entry.msg.spoken || []).join(' '));
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Thread
+  // ---------------------------------------------------------------------
+  function timeLabel(d) {
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function newMessage(role, metaText) {
+    threadEmpty.classList.add('hidden');
+    const li = el('li', `msg ${role === 'signer' ? 'from-signer' : 'from-speaker'}`);
+    const meta = el('div', 'msg-meta');
+    meta.append(el('span', 'who', role === 'signer' ? 'Signed' : metaText), el('span', '', ` · ${timeLabel(new Date())}`));
+    const text = el('p', 'msg-text');
+    li.append(meta, text);
+    thread.append(li);
+    return li;
+  }
+
+  function scrollToEnd() {
+    const wrap = thread.parentElement;
+    wrap.scrollTo({ top: wrap.scrollHeight, behavior: 'smooth' });
+  }
+
+  function addSignWord(word, spoken) {
+    const now = Date.now();
+    if (!lastMsg || lastMsg.role !== 'signer' || lastMsg.done || now - lastMsg.at > GROUP_WINDOW_MS) {
+      const node = newMessage('signer');
+      node.querySelector('.who').after(el('span', 'tag-lang', settings.signLanguage.toUpperCase()));
+      lastMsg = { role: 'signer', node, words: [], spoken: [], at: now };
+    }
+    lastMsg.words.push(word);
+    lastMsg.spoken.push(spoken);
+    lastMsg.at = now;
+    const words = lastMsg.words.map((w, i) => (i === 0 ? w : w.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())));
+    lastMsg.node.querySelector('.msg-text').textContent = words.join(' ');
+    // Show what was said aloud when it differs (another language).
+    const said = lastMsg.spoken.join(' ');
+    let sub = lastMsg.node.querySelector('.msg-sub');
+    if (said.toLowerCase() !== words.join(' ').toLowerCase()) {
+      if (!sub) {
+        sub = el('p', 'msg-sub');
+        lastMsg.node.append(sub);
+      }
+      sub.textContent = said;
+    }
+    scrollToEnd();
+  }
+
+  // A hand shape that turned out to be the start of a moving sign.
+  function retractWord(word) {
+    if (!lastMsg || lastMsg.role !== 'signer' || lastMsg.done) return;
+    if (lastMsg.words[lastMsg.words.length - 1] !== word) return;
+    lastMsg.words.pop();
+    lastMsg.spoken.pop();
+    lastMsg.node.querySelector('.msg-text').textContent = lastMsg.words.join(' ');
+  }
+
+  function addSpeech(text, how) {
+    const node = newMessage('speaker', how);
+    node.querySelector('.msg-text').textContent = text;
+    lastMsg = { role: 'speaker', node, at: Date.now() };
+    scrollToEnd();
+  }
+
+  $('clear-convo-btn').addEventListener('click', () => {
+    thread.replaceChildren();
+    lastMsg = null;
+    threadEmpty.classList.remove('hidden');
+  });
+
+  const sizes = ['size-0', 'size-1', 'size-2'];
+  const applySize = () => {
+    sizes.forEach((c) => thread.classList.remove(c));
+    thread.classList.add(sizes[settings.captionSize] || 'size-1');
+    interimEl.dataset.size = String(settings.captionSize);
+  };
+  if (![0, 1, 2].includes(settings.captionSize)) settings.captionSize = 1;
+  applySize();
+  $('text-size-btn').addEventListener('click', () => {
+    settings.captionSize = (settings.captionSize + 1) % 3;
+    E.saveSettings(settings);
+    applySize();
+  });
+
+  // ---------------------------------------------------------------------
+  // Speech → captions
+  // ---------------------------------------------------------------------
+  const speechLabel = () => {
+    const opt = hearingSelect.options[hearingSelect.selectedIndex];
+    return `Said · ${(opt ? opt.textContent.split('·').pop() : '').trim()}`;
+  };
+
+  const listener = E.speech.createListener({
+    lang: settings.hearingLang,
+    onInterim: (t) => {
+      interimEl.textContent = t;
+      interimEl.classList.toggle('on', !!t);
+    },
+    onFinal: (t) => {
+      interimEl.textContent = '';
+      interimEl.classList.remove('on');
+      addSpeech(t.charAt(0).toUpperCase() + t.slice(1), speechLabel());
+    },
+    onState: (state) => {
+      if (state === 'denied') {
+        setMic('off');
+        showToast('Microphone access was blocked. Allow it in your browser’s site settings, or type instead.', 'error');
+      } else if (state === 'network') {
+        showToast('Live captions need an internet connection in this browser.', 'error');
+      } else if (state === 'off') {
+        setMic('off');
+      }
+    },
+  });
+
+  function setMic(state) {
+    micBtn.dataset.state = state;
+    micBtn.setAttribute('aria-pressed', String(state !== 'off'));
+    micLabel.textContent = state === 'listening' ? 'Listening' : state === 'paused' ? 'Echo is speaking' : 'Tap to talk';
+  }
+  setMic('off');
+
+  if (!listener) {
+    micBtn.disabled = true;
+    micLabel.textContent = 'Type below';
+    micNote.textContent = 'This browser can’t turn speech into captions. Use Chrome, Edge or Safari, or type replies.';
+  }
+
+  micBtn.addEventListener('click', () => {
+    if (!listener) return;
+    if (listener.active) {
+      listener.stop();
+      setMic('off');
+    } else {
+      listener.start();
+      setMic('listening');
+    }
+  });
+
+  // Don't caption Echo's own voice.
+  let resumeTimer = null;
+  E.speech.onSpeakingChange((isSpeaking) => {
+    if (!listener || !listener.active) return;
+    clearTimeout(resumeTimer);
+    if (isSpeaking) {
+      listener.pause();
+      setMic('paused');
+    } else {
+      resumeTimer = setTimeout(() => {
+        listener.resume();
+        if (listener.active) setMic('listening');
+      }, 350);
+    }
+  });
+
+  hearingSelect.addEventListener('change', () => {
+    settings.hearingLang = hearingSelect.value;
+    E.saveSettings(settings);
+    signStream.sendSettings();
+    if (listener) listener.setLang(settings.hearingLang);
+  });
+
+  $('reply-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = $('reply-input');
+    const text = input.value.trim();
+    if (!text) return;
+    addSpeech(text, 'Typed');
+    input.value = '';
+  });
+
+  // ---------------------------------------------------------------------
+  // Camera
+  // ---------------------------------------------------------------------
+  async function startCamera() {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+        audio: false,
+      });
+      video.srcObject = stream;
+      await video.play();
+      placeholder.classList.add('hidden');
+      camBtn.classList.remove('hidden');
+      handsChip.classList.remove('hidden');
+      camChip.innerHTML = '<span class="dot live"></span>Live';
+      signStream.start();
+    } catch (err) {
+      const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
+      showToast(denied ? 'Camera access was blocked. Allow it in your browser’s site settings.' : 'No camera found.', 'error');
+    }
+  }
+
+  function stopCamera() {
+    signStream.stop();
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    stream = null;
+    video.srcObject = null;
+    placeholder.classList.remove('hidden');
+    camBtn.classList.add('hidden');
+    handsChip.classList.add('hidden');
+    camChip.innerHTML = '<span class="dot"></span>Camera off';
+    nowBox.classList.add('empty');
+  }
+
+  $('talk-start-btn').addEventListener('click', startCamera);
+  camBtn.addEventListener('click', stopCamera);
+  E.mountPlaceholderHand('talk-placeholder-hand', 'hello');
+
+  // Simulated signs for demos on servers with simulation enabled (#demo).
+  E.healthPromise.then((h) => {
+    if (h.simulation_enabled && location.hash === '#demo') {
+      let n = 0;
+      const tick = () => {
+        signStream.simulate();
+        if ((n += 1) < 4) setTimeout(tick, 1500);
+      };
+      tick();
+    }
+  });
+
+  signStream.connect();
+})();
