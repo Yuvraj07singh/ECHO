@@ -70,7 +70,7 @@ ENV ECHO_PUBLIC=1 \\
     ECHO_AI_SENTENCES=0 \\
     ECHO_LOG_LEVEL=warning \\
     ECHO_FRAME_ANCESTORS=https://huggingface.co \\
-    ECHO_SOURCE_URL=https://github.com/Yuvraj07singh/echo \\
+    ECHO_SOURCE_URL=https://github.com/Yuvraj07singh/ECHO \\
     FORWARDED_ALLOW_IPS=*
 
 EXPOSE 7860

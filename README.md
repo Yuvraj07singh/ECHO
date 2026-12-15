@@ -99,8 +99,8 @@ The full lab notebook, with every dataset, experiment and command, is in [docs/t
 Requires Python 3.13 (Windows, macOS or Linux) and a webcam.
 
 ```bash
-git clone https://github.com/Yuvraj07singh/echo.git
-cd echo
+git clone https://github.com/Yuvraj07singh/ECHO.git
+cd ECHO
 python -m venv .venv
 .venv/Scripts/pip install -r requirements.txt     # macOS/Linux: .venv/bin/pip
 ```
