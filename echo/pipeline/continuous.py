@@ -43,6 +43,24 @@ class ContinuousModel:
         self.use_face = bool(meta.get("use_face", True))
         self.time_step = int(meta.get("time_step", 2))
         self.meta = meta
+        # Optional context: which signs usually come together (scripts/build_sign_lm.py).
+        self.lm = None
+        self.lm_alpha = self.lm_beta = 0.0
+        self.lm_beam = 8
+        lm_path = path.with_name(path.stem + "_lm.json")
+        if lm_path.exists():
+            try:
+                from echo.pipeline.ctc_lm import NGramLM
+
+                lm_meta = json.loads(lm_path.read_text(encoding="utf-8"))
+                self.set_lm(NGramLM(int(lm_meta["order"]), lm_meta["vocab"], lm_meta["counts"]),
+                            float(lm_meta.get("alpha", 0.3)), float(lm_meta.get("beta", 0.0)),
+                            int(lm_meta.get("beam", 8)))
+            except Exception:
+                self.lm = None  # a broken file must not stop reading
+
+    def set_lm(self, lm, alpha: float, beta: float, beam: int = 8) -> None:
+        self.lm, self.lm_alpha, self.lm_beta, self.lm_beam = lm, alpha, beta, beam
 
     def read(self, frames: np.ndarray, aspect: float) -> list[tuple[str, int, float]]:
         """(T, 189) frames -> [(word, frame index in *frames*, confidence)], in order."""
@@ -53,6 +71,17 @@ class ContinuousModel:
         if feats is None or len(feats) < 8:
             return []
         logp = self.session.run(None, {self.input_name: feats[None]})[0][0]
+        if self.lm is not None:
+            from echo.pipeline.ctc_lm import beam_decode
+
+            ids, _, spans = beam_decode(logp, self.labels, self.lm, self.lm_alpha, self.lm_beta, self.lm_beam,
+                                        with_spans=True)
+            out_lm: list[tuple[str, int, float]] = []
+            for k, (a, b) in zip(ids, spans):
+                conf = float(np.exp(logp[a:b + 1, k + 1].max()))
+                frame = span[0] + self.time_step * ((a + b) // 2) + self.time_step // 2
+                out_lm.append((self.labels[k], frame, conf))
+            return out_lm
         best = logp.argmax(axis=1)
         out: list[tuple[str, int, float]] = []
         t = 0

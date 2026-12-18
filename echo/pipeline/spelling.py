@@ -55,6 +55,22 @@ class SpellingModel:
         self.use_face = bool(meta.get("use_face", True))
         self.max_frames = int(meta.get("max_frames", 320))
         self.meta = meta
+        # Optional context: which letters usually follow which (scripts/build_spelling_lm.py).
+        self.lm = None
+        self.lm_alpha = self.lm_beta = 0.0
+        self.lm_beam = 12
+        lm_path = path.with_name(path.stem + "_lm.json")
+        if lm_path.exists():
+            try:
+                from echo.pipeline.ctc_lm import NGramLM
+
+                lm_meta = json.loads(lm_path.read_text(encoding="utf-8"))
+                self.lm = NGramLM(int(lm_meta["order"]), lm_meta["vocab"], lm_meta["counts"])
+                self.lm_alpha = float(lm_meta.get("alpha", 0.5))
+                self.lm_beta = float(lm_meta.get("beta", 2.0))
+                self.lm_beam = int(lm_meta.get("beam", 12))
+            except Exception:
+                self.lm = None  # a broken file must not stop spelling
 
     def read(self, frames: np.ndarray, aspect: float) -> Optional[tuple[str, float]]:
         """(T, 189) frames -> (text, confidence 0..1), or None if no hand.
@@ -79,7 +95,17 @@ class SpellingModel:
             last = k
         if not text:
             return "", 0.0
-        return "".join(text), float(np.mean(probs))
+        conf = float(np.mean(probs))  # how clearly the hands showed the letters
+        if self.lm is not None and len(text) >= 2:
+            from echo.pipeline.ctc_lm import beam_decode
+
+            # Weigh the hands against likely text ("www.goo?le.com" -> g), like reading messy handwriting.
+            # Only when the hands already show 2+ letters: context corrects a spelling, it never invents
+            # one from a hand held still.
+            ids, _ = beam_decode(logp, self.chars, self.lm, self.lm_alpha, self.lm_beta, self.lm_beam)
+            if ids:
+                return "".join(self.chars[i] for i in ids), conf
+        return "".join(text), conf
 
     @classmethod
     def load(cls, models_dir: str | Path, language: str) -> Optional["SpellingModel"]:

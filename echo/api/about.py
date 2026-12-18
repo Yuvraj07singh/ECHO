@@ -73,9 +73,17 @@ def accuracy_rows(models_dir: Path) -> list[dict[str, str]]:
                 f"{cont.get('test_sentences', 0):,} sentences joined from recorded signs of people it never saw.")
 
     spelling = _load(models_dir, "asl_spelling")
-    add("American Sign Language", "Fingerspelling",
-        f"{_pct(spelling.get('test_char_accuracy'))} of letters right" if spelling.get("test_char_accuracy") else None,
-        f"{spelling.get('test_phrases', 0):,} spelled phrases from people it never saw.")
+    lm = _load(models_dir, "asl_spelling_lm") if (models_dir / "asl_spelling_lm.json").exists() else {}
+    if lm.get("test_char_accuracy") and lm.get("test_char_accuracy_greedy"):
+        # With letter context (scripts/build_spelling_lm.py), before and after on the same people.
+        add("American Sign Language", "Fingerspelling",
+            f"{_pct(lm['test_char_accuracy'])} of letters right (hands alone: {_pct(lm['test_char_accuracy_greedy'])})",
+            f"{lm.get('test_phrases', 0):,} spelled phrases from people it never saw; "
+            "letter context learned from other phrases.")
+    else:
+        add("American Sign Language", "Fingerspelling",
+            f"{_pct(spelling.get('test_char_accuracy'))} of letters right" if spelling.get("test_char_accuracy") else None,
+            f"{spelling.get('test_phrases', 0):,} spelled phrases from people it never saw.")
 
     dictionary = _load(models_dir, "isl_dictionary")
     add("Indian Sign Language", f"Dictionary guess ({dictionary.get('words', 0):,} words, one example each)",
@@ -92,7 +100,8 @@ def accuracy_rows(models_dir: Path) -> list[dict[str, str]]:
 
 
 def any_non_commercial(models_dir: Path) -> bool:
-    return any(_load(models_dir, p.stem).get("non_commercial") for p in models_dir.glob("*.json"))
+    return any(_load(models_dir, p.stem).get("non_commercial") for p in models_dir.glob("*.json")
+               if not p.stem.endswith("_lm"))  # language models: big, and learned from text only
 
 
 def page_context(config: dict[str, Any]) -> dict[str, Any]:
