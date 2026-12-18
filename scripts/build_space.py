@@ -11,7 +11,8 @@ sets, checkpoints) is copied, so no personal or dataset files can leak.
     python scripts/build_space.py --check         # build, then list what's inside
 
 Deploying (only after the owner says go):
-    Render: push deploy/render/ to the repo's ``deploy`` branch; Render builds it (render.yaml).
+    Render: deploy/render/ is a git checkout of the repo's ``deploy`` branch (kept across builds);
+            commit and push there, and Render rebuilds (render.yaml).
     Hugging Face: hf upload <user>/echo deploy/hf-space . --repo-type space
 """
 
@@ -166,9 +167,14 @@ def copy_tree(src: Path, dst: Path) -> None:
 def build(name: str = "render") -> Path:
     target = TARGETS[name]
     OUT = ROOT / "deploy" / target["out"]
-    if OUT.exists():
-        shutil.rmtree(OUT)  # only ever our own build folder
-    OUT.mkdir(parents=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+    for old in OUT.iterdir():  # only ever our own build folder; its .git (the deploy branch) is kept
+        if old.name == ".git":
+            continue
+        if old.is_dir():
+            shutil.rmtree(old)
+        else:
+            old.unlink()
     copy_tree(ROOT / "echo", OUT / "echo")
     copy_tree(ROOT / "web", OUT / "web")
     (OUT / "scripts").mkdir()
@@ -191,7 +197,7 @@ def build(name: str = "render") -> Path:
 
 
 def check(out: Path) -> int:
-    files = [p for p in out.rglob("*") if p.is_file()]
+    files = [p for p in out.rglob("*") if p.is_file() and ".git" not in p.relative_to(out).parts]
     size = sum(p.stat().st_size for p in files)
     print(f"{len(files)} files, {size / 1e6:.0f} MB in {out}")
     bad = [p for p in files if p.relative_to(out).parts[0] in {"data", "logs"}  # echo/data is code, fine
@@ -203,7 +209,8 @@ def check(out: Path) -> int:
           if json.loads(p.read_text(encoding="utf-8")).get("non_commercial")]
     print("non-commercial models (credited on /about):", ", ".join(nc) or "none")
     for p in sorted(out.iterdir()):
-        print(" ", p.name + ("/" if p.is_dir() else ""))
+        if p.name != ".git":
+            print(" ", p.name + ("/" if p.is_dir() else ""))
     return 1 if bad else 0
 
 
