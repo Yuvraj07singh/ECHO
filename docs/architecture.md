@@ -30,8 +30,8 @@ camera frames instead, which are tracked server-side (`echo/core/landmark_extrac
 | Real-time session | `realtime.py` | One `TranslationSession` per WebSocket. Routes every frame to the models below and decides what to say. |
 | Hand-shape model | `handshape.py` | MLP on normalised hand points (trained on HaGRID) for still signs such as thumbs up, I love you and numbers. Has a `none` class so ordinary hands stay quiet. |
 | Sign model | `sequence.py` | One sign at a time. A movement detector finds where a sign starts and ends; the clip becomes a fixed 32-frame feature sequence. |
-| Continuous reader | `continuous.py` | Signs in a row with no pauses. Reads the last 150 frames (5 s) with a CTC model and says each word once it has seen about 0.45 s past it. |
-| Fingerspelling | `spelling.py`, `letters.py` | ASL: a CTC character reader trained on whole spelled phrases. ISL: still letter shapes. |
+| Continuous reader | `continuous.py` | Signs in a row with no pauses. Reads the last 150 frames (5 s) with a CTC model and says each word once it has seen about 0.45 s past it. Uses a sign-context model if `<lang>_continuous_lm.json` is installed (none is, by default). |
+| Fingerspelling | `spelling.py`, `letters.py`, `ctc_lm.py` | ASL: a CTC character reader trained on whole spelled phrases, decoded with beam search and a 6-gram letter model (only when the hands show 2+ letters, so context never invents a word). ISL: still letter shapes. |
 | Sentences | `sentences.py` | Puts sign order into English ("YOUR NAME WHAT" → "What is your name?"). Optional Claude rewriting, off by default (`ECHO_AI_SENTENCES=1`). |
 | Face | `expression.py` | Raised brows mean a yes/no question, furrowed brows a *wh*-question. Read relative to each person's resting face. |
 | Personal | `personal.py` | Optional per-person calibration and fine-tuning ("Learn my signing", admin-only on public servers). |

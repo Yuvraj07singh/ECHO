@@ -50,7 +50,7 @@ especially for signs in a row.
 | ISL | Dictionary guess (4,758 words, one example each) | right word first **18%** (paper baseline 16.8%) | CISLR one-shot test |
 | ASL | One sign at a time (2,930 signs) | **69.7%** right first guess, **87.7%** in top 5 | 26,601 test clips |
 | ASL | Signs in a row, joined clips | whole sentence right **13%**; **82%** of what it says is right | 300 sentences from unseen signers |
-| ASL | Fingerspelling | **60%** of letters right | 1,399 phrases from unseen signers |
+| ASL | Fingerspelling, with letter context | **60%** of letters right (57% from the hands alone); whole phrase right **11.7%** (was 8.4%) | 694 phrases from 5 unseen signers |
 | Both | Still hand shapes | **99.2%** | 169,093 hands of 4,104 unseen people (HaGRID) |
 
 In short: single signs work well, signs in a row are hard, and real conversation is harder still.
@@ -78,7 +78,8 @@ flowchart LR
 2. **Recognition, on the server.** Small convolution + Transformer networks, trained in PyTorch and run with ONNX Runtime:
    - a **sign model** for isolated signs;
    - a **continuous reader** trained with CTC loss on sentences stitched from real sign clips, so no pauses are needed;
-   - a **fingerspelling reader**;
+   - a **fingerspelling reader**, which weighs what the hands show against likely text (a character
+     language model with beam search), the way a person reads messy handwriting;
    - a **hand-shape model** for still signs (thumbs up, I love you, numbers).
 3. **Language.** Sign order is rearranged into English, facial expression turns statements into questions,
    and the sentence is translated and spoken.
@@ -86,6 +87,10 @@ flowchart LR
 ### Training highlights
 
 - **Transfer learning:** the ISL models start from the large ASL models, which lifted real-signer ISL accuracy.
+- **Context, tested honestly:** fingerspelling uses a 6-gram letter model learned from other phrases
+  ([`build_spelling_lm.py`](scripts/build_spelling_lm.py)), tuned on half of the unseen signers and scored on the other half.
+  The same idea for signs (learned from 118k iSign sentences) cut wrong words by 17% but missed a few more real ones,
+  so it is not switched on.
 - **Real-signer evaluation:** a new model is installed only if it beats the live one on signers it has never seen.
   ([`compare_isl_readers.py`](scripts/compare_isl_readers.py))
 - **Augmentation** simulates new people and cameras: body size, camera angle, speed and missing hands.
@@ -121,7 +126,7 @@ Open <http://localhost:8000>. Use Chrome, Edge or Safari, and allow the camera.
 | `/status` | Live server and model stats |
 | `/about` | Accuracy, privacy and credits |
 
-**Tests:** `python -m pytest -q` (70 tests; most need the trained models in `models/`).
+**Tests:** `python -m pytest -q` (73 tests; most need the trained models in `models/`).
 
 ## Project structure
 
