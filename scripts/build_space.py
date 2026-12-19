@@ -59,6 +59,10 @@ PUBLIC_ENV = {
     "ECHO_LOG_LEVEL": "warning",
     "ECHO_SOURCE_URL": SOURCE_URL,
     "FORWARDED_ALLOW_IPS": "*",
+    # one maths thread: numpy's busy-waiting thread pool costs ~7x more CPU per frame
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
 }
 
 TARGETS = {
