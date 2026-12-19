@@ -89,8 +89,10 @@ flowchart LR
 - **Transfer learning:** the ISL models start from the large ASL models, which lifted real-signer ISL accuracy.
 - **Context, tested honestly:** fingerspelling uses a 6-gram letter model learned from other phrases
   ([`build_spelling_lm.py`](scripts/build_spelling_lm.py)), tuned on half of the unseen signers and scored on the other half.
-  The same idea for signs (learned from 118k iSign sentences) cut wrong words by 17% but missed a few more real ones,
-  so it is not switched on.
+  The same idea for signs (learned from 118k iSign sentences), and averaging two differently trained readers, were
+  tested too: together they caught 36% → 40% of words in real ISL sentences, but joined-sign sentences fell from 80%
+  to 62% fully right (the context learned English word order, not ISL's). A reader must pass both tests, so neither
+  is switched on ([`build_sign_lm.py`](scripts/build_sign_lm.py)).
 - **Real-signer evaluation:** a new model is installed only if it beats the live one on signers it has never seen.
   ([`compare_isl_readers.py`](scripts/compare_isl_readers.py))
 - **Augmentation** simulates new people and cameras: body size, camera angle, speed and missing hands.

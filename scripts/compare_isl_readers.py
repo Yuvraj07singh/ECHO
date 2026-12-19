@@ -34,7 +34,8 @@ def evaluate(folder: Path, videos, min_conf: float) -> dict:
 
     model = ContinuousModel(folder / "isl_continuous.onnx")
     vocab = set(model.labels)
-    reader = ContinuousReader(model, min_confidence=min_conf)
+    # A reader that ships its own bar (e.g. averaged readers, which are less peaky) is judged at it.
+    reader = ContinuousReader(model, min_confidence=float(model.meta.get("min_confidence", min_conf)))
     empty = np.zeros(189, dtype=np.float32)
     rows = []
     for fr, a, gloss in videos:
@@ -89,13 +90,23 @@ def main() -> int:
     folder = Path(best)
     backup = ROOT / "data/old_models" / f"{time.strftime('%Y-%m-%d-%H%M')}-before-{folder.name}"
     backup.mkdir(parents=True, exist_ok=True)
-    for f in (models / "isl_continuous.onnx", models / "isl_continuous.json", ROOT / "data/checkpoints/isl_continuous.pt"):
+    # The reader plus its companions (isl_continuous_*.onnx/.json: averaged readers, sign context). Old
+    # companions are backed up and removed, so they never silently apply to a reader they weren't tested with.
+    old_files = [models / "isl_continuous.onnx", models / "isl_continuous.json",
+                 *sorted(models.glob("isl_continuous_*.*")), ROOT / "data/checkpoints/isl_continuous.pt"]
+    for f in old_files:
         if f.exists():
             shutil.copy2(f, backup / f.name)
+    for f in sorted(models.glob("isl_continuous_*.*")):
+        f.unlink()
     shutil.copy2(folder / "isl_continuous.onnx", models / "isl_continuous.onnx")
+    for f in sorted(folder.glob("isl_continuous_*.*")):
+        if f.suffix in (".onnx", ".json"):
+            shutil.copy2(f, models / f.name)
     meta = json.loads((folder / "isl_continuous.json").read_text(encoding="utf-8"))
+    bar = float(meta.get("min_confidence", args.min_confidence))
     meta.setdefault("real_sentences_eval", {})["+".join(args.split)] = {
-        "dataset": "ISL-CSLTR (CC BY 4.0)", f"continuous_min_conf_{args.min_confidence}": results[best]}
+        "dataset": "ISL-CSLTR (CC BY 4.0)", f"continuous_min_conf_{bar}": results[best]}
     (models / "isl_continuous.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     if (folder / "isl_continuous.pt").exists():
         shutil.copy2(folder / "isl_continuous.pt", ROOT / "data/checkpoints/isl_continuous.pt")
