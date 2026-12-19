@@ -11,6 +11,7 @@ import asyncio
 import hmac
 import io
 import json
+import logging
 import re
 import time
 import zipfile
@@ -27,6 +28,10 @@ from fastapi.responses import (
     Response,
     StreamingResponse,
 )
+
+from echo.api.protection import TokenBucket, client_ip
+
+logger = logging.getLogger(__name__)
 
 _MAX_TTS_CHARS = 500
 _LANG_RE = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$")
@@ -307,10 +312,21 @@ def register_routes(app: FastAPI) -> None:
             return JSONResponse({"error": str(exc)}, status_code=400)
         return {"status": "validated", "settings": settings}
 
+    tts_all = TokenBucket(per_minute=300, burst=60)
+
+    @app.post("/api/csp-report", include_in_schema=False)
+    async def csp_report(request: Request):
+        """The browser reports anything the Content-Security-Policy blocked (rate-limited by Guard)."""
+        body = (await request.body())[:4096]
+        logger.warning("Content-Security-Policy blocked: %s", body.decode("utf-8", "replace")[:600])
+        return Response(status_code=204)
+
     @app.post("/api/tts")
     async def synthesize_speech(request: Request):
         limiter = getattr(app.state, "tts_limiter", None)
-        if limiter is not None and not limiter.allow(request.client.host if request.client else "?"):
+        who = client_ip(request.scope, int(app.state.config["api"].get("proxy_hops", 0)))
+        # Per visitor, and for everyone together: speech comes from a free Google service.
+        if (limiter is not None and not limiter.allow(who)) or not tts_all.allow("all"):
             return JSONResponse({"error": "too many requests, try again in a minute"}, status_code=429)
         try:
             body = await request.json()

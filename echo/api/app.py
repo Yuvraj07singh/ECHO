@@ -20,6 +20,12 @@ Environment overrides (take precedence over ``config.yaml``)::
     ECHO_REVIEW_REQUIRED      "true" on public servers: contributions wait for review
     ECHO_ADMIN_TOKEN          secret that unlocks the /review page
     ECHO_DATA_DIR             where recordings are stored (mount a volume here)
+    ECHO_PUBLIC               "1" on a public server: abuse limits on (PUBLIC_LIMITS), no API docs
+    ECHO_PROXY_HOPS           trusted proxies in front (1 on Cloud Run / Render)
+    ECHO_HTTP_PER_MINUTE      page + API requests per visitor per minute
+    ECHO_SESSIONS_PER_IP      live sessions open at once per visitor
+    ECHO_DAILY_MINUTES_PER_IP live-session minutes per visitor per day
+    ECHO_DAILY_MINUTES        live-session minutes for everyone per day (caps a cloud bill)
 """
 
 from __future__ import annotations
@@ -27,6 +33,7 @@ from __future__ import annotations
 import logging
 import mimetypes
 import os
+import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -47,6 +54,7 @@ logger = logging.getLogger(__name__)
 mimetypes.add_type("application/wasm", ".wasm")
 mimetypes.add_type("text/javascript", ".mjs")
 
+_HOST_RE = re.compile(r"[A-Za-z0-9.-]{1,253}(:\d{1,5})?")
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _WEB_DIR = _PROJECT_ROOT / "web"
 
@@ -71,6 +79,41 @@ API_DEFAULTS: dict[str, Any] = {
     "admin_token": "",
     "contributions_per_hour": 40,
     "max_pending": 5000,
+    # --- abuse protection (echo.api.protection); 0 = off.  ECHO_PUBLIC=1 turns on PUBLIC_LIMITS. ---
+    "public": False,
+    "proxy_hops": 0,  # trusted proxies in front, each appending one X-Forwarded-For entry
+    "http_per_minute": 0,  # pages + API calls per visitor
+    "static_per_minute": 0,  # script / style / model files per visitor
+    "heavy_per_minute": 0,  # dataset downloads per visitor
+    "max_body_bytes": 256 * 1024,
+    "ws_connects_per_minute": 0,  # live-session (re)connections per visitor
+    "sessions_per_ip": 0,  # live sessions open at once per visitor
+    "frames_per_second": 0,  # messages per live session (cameras run at up to 60 fps)
+    "daily_minutes_per_ip": 0,  # live-session minutes per visitor per day
+    "daily_minutes_total": 0,  # live-session minutes for everyone per day: caps the hosting bill
+}
+
+# A public server (ECHO_PUBLIC=1): limits that a person using Echo never meets, and a script does.
+PUBLIC_LIMITS: dict[str, Any] = {
+    "public": True,
+    "proxy_hops": 1,
+    "http_per_minute": 120,
+    "static_per_minute": 600,
+    "heavy_per_minute": 6,
+    "max_body_bytes": 64 * 1024,
+    "max_frame_bytes": 64 * 1024,
+    "ws_connects_per_minute": 20,
+    "sessions_per_ip": 2,
+    "frames_per_second": 70,
+    "daily_minutes_per_ip": 60,
+}
+
+_INT_ENV = {
+    "ECHO_PROXY_HOPS": "proxy_hops",
+    "ECHO_HTTP_PER_MINUTE": "http_per_minute",
+    "ECHO_SESSIONS_PER_IP": "sessions_per_ip",
+    "ECHO_DAILY_MINUTES_PER_IP": "daily_minutes_per_ip",
+    "ECHO_DAILY_MINUTES": "daily_minutes_total",
 }
 
 
@@ -99,6 +142,11 @@ def build_config(
     api = {**API_DEFAULTS, **(config.get("api") or {})}
 
     env = os.environ
+    if env.get("ECHO_PUBLIC", "").strip() == "1":
+        api.update(PUBLIC_LIMITS)
+    for name, key in _INT_ENV.items():
+        if name in env:
+            api[key] = int(env[name])
     if "ECHO_CORS_ORIGINS" in env:
         api["cors_origins"] = [o.strip() for o in env["ECHO_CORS_ORIGINS"].split(",") if o.strip()]
     if "ECHO_FRAME_ANCESTORS" in env:
@@ -250,12 +298,17 @@ def create_app(
     """Build and return the fully-configured FastAPI application."""
     config = build_config(config_path, overrides)
     _configure_logging(config)
+    api_cfg = config["api"]
+    public = bool(api_cfg.get("public"))
 
+    # A public server doesn't publish an interactive map of its API.
+    docs = {"docs_url": None, "redoc_url": None, "openapi_url": None} if public else {}
     app = FastAPI(
         title="ECHO — Sign Language Translator",
         description="Real-time sign-language recognition & translation API",
         version="0.2.0",
         lifespan=_lifespan,
+        **docs,
     )
     app.state.config = config
     # Defaults so routes work even before/without lifespan (e.g. import-time tools).
@@ -276,6 +329,16 @@ def create_app(
     )
     app.state.tts_limiter = RateLimiter(int(config["api"].get("tts_per_minute", 40)), 60.0)
 
+    from echo.api.protection import Guard, Usage, content_security_policy, inline_script_hashes
+
+    script_hashes = inline_script_hashes(_WEB_DIR) if _WEB_DIR.exists() else []
+
+    app.state.usage = Usage(
+        sessions_per_ip=api_cfg["sessions_per_ip"],
+        daily_minutes_per_ip=api_cfg["daily_minutes_per_ip"],
+        daily_minutes_total=api_cfg["daily_minutes_total"],
+    )
+
     origins = list(config["api"]["cors_origins"])
     if origins:
         app.add_middleware(
@@ -292,11 +355,20 @@ def create_app(
     async def _security_headers(request: Request, call_next):
         response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        if frame_ancestors:
-            # A Space is shown inside huggingface.co: allow exactly those sites to frame it.
-            response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'self' " + " ".join(frame_ancestors))
-        else:
+        host = request.headers.get("host", "")
+        if not _HOST_RE.fullmatch(host):
+            host = "localhost"
+        # Behind Cloud Run / Render the scheme comes from X-Forwarded-Proto (https).
+        secure = request.url.scheme == "https"
+        # Only Echo's own scripts may run: an injected <script> or a script from elsewhere is blocked.
+        response.headers.setdefault("Content-Security-Policy",
+                                    content_security_policy(host, secure, frame_ancestors, script_hashes))
+        if not frame_ancestors:
             response.headers.setdefault("X-Frame-Options", "DENY")
+        if public:
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+        response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        response.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         # Microphone: live captions in conversation mode.
         response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(self)")
@@ -305,6 +377,16 @@ def create_app(
             # Large, versioned third-party files (hand-tracking runtime, fonts).
             response.headers.setdefault("Cache-Control", "public, max-age=2592000")
         return response
+
+    # Outermost: an over-limit request is turned away before any other work.
+    app.add_middleware(
+        Guard,
+        proxy_hops=int(api_cfg["proxy_hops"]),
+        per_minute=int(api_cfg["http_per_minute"]),
+        static_per_minute=int(api_cfg["static_per_minute"]),
+        heavy_per_minute=int(api_cfg["heavy_per_minute"]),
+        max_body_bytes=int(api_cfg["max_body_bytes"]),
+    )
 
     app.state.templates = Jinja2Templates(directory=str(_WEB_DIR))
     if _WEB_DIR.exists():

@@ -88,12 +88,28 @@ the `/about` page reads them live.
 - `routes.py`: pages and REST endpoints. `about.py` builds the About page from model metadata.
 - `websocket_handler.py`: `/ws/translate` (recognition) and `/ws/collect` (contributions).
 
-Safety limits:
+Safety limits (always on):
 - maximum sessions per process;
 - 60 s idle timeout;
 - frame-size limit and WebSocket origin check;
 - admin token for review and personal training;
-- per-IP limits for contributions and speech.
+- per-IP limits for contributions and speech;
+- a Content-Security-Policy that runs only Echo's own scripts (the pages' inline notes are allowed by
+  hash), plus `X-Frame-Options`, `nosniff`, and the cross-origin opener and resource policies.
+
+Abuse protection on a public server (`ECHO_PUBLIC=1`, `protection.py`, `PUBLIC_LIMITS` in `app.py`):
+- the visitor's address is the one the host's proxy appended to `X-Forwarded-For`
+  (`ECHO_PROXY_HOPS=1`), so a forged header doesn't give a fresh allowance; IPv6 counts per /64;
+- per visitor: 120 page/API requests and 600 static files a minute, 6 dataset downloads a minute,
+  20 live-session connections a minute, 2 live sessions at once, 70 messages a second per
+  session (a camera sends at most 60), 60 live minutes a day;
+- for everyone: `ECHO_DAILY_MINUTES` caps live minutes a day, which caps a cloud bill;
+- request bodies up to 64 KB (a `Content-Length` is required), live-connection messages up to 96 KB;
+- live sessions only from a browser page on the same site (Origin required);
+- no API docs (`/docs`, `/openapi.json`), no `server` header, HSTS;
+- the limiters forget the oldest callers first, so a flood of new addresses can't fill memory.
+The counters live in memory: a restarted server starts again, which is why the cloud deployment also
+has a billing off-switch.
 
 Public settings (built by `scripts/build_space.py`; Render's free tier by default, `--target hf` for a
 Hugging Face Space):

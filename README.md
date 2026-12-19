@@ -157,6 +157,9 @@ config.yaml       all settings
 
 Details are on the app's **About** page.
 
+The public server is rate-limited per visitor (requests, live sessions, minutes a day) and runs only
+its own scripts; see [docs/architecture.md](docs/architecture.md#4-server-echoapi).
+
 ## Credits and licences
 
 The code is under the [MIT License](LICENSE). The models learned from these datasets, with thanks to the

@@ -244,7 +244,8 @@ def test_framing_allowed_only_for_listed_sites():
     with _client(frame_ancestors=["https://huggingface.co", "http://evil.example"]) as client:
         h = client.get("/about").headers
         assert "x-frame-options" not in h
-        assert h["content-security-policy"] == "frame-ancestors 'self' https://huggingface.co"  # https only
+        assert "frame-ancestors 'self' https://huggingface.co;" in h["content-security-policy"]  # https only
+        assert "evil.example" not in h["content-security-policy"]
 
 
 def test_tts_is_rate_limited_per_visitor():
