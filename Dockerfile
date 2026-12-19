@@ -24,6 +24,9 @@ ENV ECHO_PUBLIC=1 \
     ECHO_LOG_LEVEL=warning \
     ECHO_SOURCE_URL=https://github.com/Yuvraj07singh/ECHO \
     FORWARDED_ALLOW_IPS=* \
+    OPENBLAS_NUM_THREADS=1 \
+    OMP_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 \
     ECHO_HOSTING=Render \
     ECHO_MAX_SESSIONS=4
 

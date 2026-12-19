@@ -14,6 +14,11 @@ import os
 import sys
 from pathlib import Path
 
+# One maths thread per process, set before numpy loads.  The models work on small matrices, and numpy's
+# default thread pool busy-waits between them: 20 ms of CPU per frame instead of 3 ms, for the same results.
+for _var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_var, "1")
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
