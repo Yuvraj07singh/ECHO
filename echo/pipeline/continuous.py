@@ -43,6 +43,15 @@ class ContinuousModel:
         self.use_face = bool(meta.get("use_face", True))
         self.time_step = int(meta.get("time_step", 2))
         self.meta = meta
+        # More readers trained differently ("ensemble" in the .json): each moment is read by all of
+        # them and their beliefs are averaged, so one reader's slip is outvoted by the others.
+        self.sessions = [self.session]
+        for extra in meta.get("ensemble", []):
+            other = path.with_name(extra)
+            other_meta = json.loads(other.with_suffix(".json").read_text(encoding="utf-8"))
+            if other_meta.get("labels") != self.labels or int(other_meta.get("time_step", 2)) != self.time_step:
+                raise ValueError(f"{other.name} reads different signs than {path.name}")
+            self.sessions.append(ort.InferenceSession(str(other), opts, providers=["CPUExecutionProvider"]))
         # Optional context: which signs usually come together (scripts/build_sign_lm.py).
         self.lm = None
         self.lm_alpha = self.lm_beta = 0.0
@@ -59,6 +68,13 @@ class ContinuousModel:
             except Exception:
                 self.lm = None  # a broken file must not stop reading
 
+    def _logp(self, feats: np.ndarray) -> np.ndarray:
+        """(T', 1 + labels) log-probabilities, averaged over the readers when there are several."""
+        outs = [s.run(None, {s.get_inputs()[0].name: feats[None]})[0][0] for s in self.sessions]
+        if len(outs) == 1:
+            return outs[0]
+        return np.log(np.maximum(np.mean([np.exp(o) for o in outs], axis=0), 1e-12))
+
     def set_lm(self, lm, alpha: float, beta: float, beam: int = 8) -> None:
         self.lm, self.lm_alpha, self.lm_beta, self.lm_beam = lm, alpha, beta, beam
 
@@ -70,7 +86,7 @@ class ContinuousModel:
         feats = clip_features(frames[span[0]:span[1]], aspect, use_face=self.use_face, length=None)
         if feats is None or len(feats) < 8:
             return []
-        logp = self.session.run(None, {self.input_name: feats[None]})[0][0]
+        logp = self._logp(feats)
         if self.lm is not None:
             from echo.pipeline.ctc_lm import beam_decode
 
