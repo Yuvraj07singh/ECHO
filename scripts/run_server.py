@@ -91,7 +91,9 @@ def main() -> None:
         workers=1,
         proxy_headers=True,
         forwarded_allow_ips=os.environ.get("FORWARDED_ALLOW_IPS", "127.0.0.1"),
-        ws_max_size=2 * 1024 * 1024,
+        # A public server takes only hand points (a few KB) over the live connection, never images.
+        ws_max_size=(96 if os.environ.get("ECHO_PUBLIC") == "1" else 2048) * 1024,
+        server_header=False,
         timeout_graceful_shutdown=10,
     )
 

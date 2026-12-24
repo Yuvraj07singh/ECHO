@@ -8,7 +8,9 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install -r requirements.txt
 COPY --chown=user . .
-RUN mkdir -p /app/data /app/logs && chown -R user:user /app/data /app/logs
+# Compile Echo's code once here, so each cold start doesn't recompile it (PYTHONDONTWRITEBYTECODE stops caching).
+RUN python -m compileall -q -j 0 echo scripts \
+    && mkdir -p /app/data /app/logs && chown -R user:user /app/data /app/logs
 USER user
 
 # Public-server settings: contributions, server-side camera tracking, recording and AI rewriting off.

@@ -44,6 +44,8 @@ import numpy as np
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
 
+from echo.api.protection import TokenBucket, client_ip
+
 logger = logging.getLogger(__name__)
 
 # WebSocket close codes
@@ -67,8 +69,9 @@ def origin_allowed(ws: WebSocket, allowed: list[str]) -> bool:
     return urlsplit(origin).netloc.lower() == host.lower()
 
 
-def client_key(ws: WebSocket) -> str:
-    return ws.client.host if ws.client else "unknown"
+def client_key(ws: WebSocket, proxy_hops: int = 0) -> str:
+    """Who is calling (see echo.api.protection.client_ip): the key for per-visitor limits."""
+    return client_ip(ws.scope, proxy_hops)
 
 
 def _quality_checker(pipeline: Any, language: str, label: str, sentence: bool = False):
@@ -184,6 +187,11 @@ def register_websockets(app: FastAPI) -> None:
     max_text_chars = max_frame_bytes * 4 // 3 + 4096
     idle_timeout = float(api_cfg["idle_timeout_seconds"])
     simulation_enabled = bool(api_cfg["enable_simulation"])
+    public = bool(api_cfg.get("public"))
+    proxy_hops = int(api_cfg.get("proxy_hops", 0))
+    frames_per_second = int(api_cfg.get("frames_per_second", 0))
+    connects = TokenBucket(int(api_cfg.get("ws_connects_per_minute", 0)),
+                           max(1, int(api_cfg.get("ws_connects_per_minute", 0)) // 2))
 
     def _stats() -> dict[str, Any]:
         return app.state.stats
@@ -199,17 +207,31 @@ def register_websockets(app: FastAPI) -> None:
     # ------------------------------------------------------------------ #
     @app.websocket("/ws/translate")
     async def ws_translate(ws: WebSocket):
-        if not origin_allowed(ws, allowed_origins):
+        # A public server only talks to its own pages (browsers always send Origin).
+        if not origin_allowed(ws, allowed_origins) or (public and not ws.headers.get("origin")):
             logger.warning("Rejected WS from origin %s", ws.headers.get("origin"))
             await ws.close(code=_CLOSE_POLICY)
             return
 
         await ws.accept()
         stats = _stats()
+        who = client_key(ws, proxy_hops)
+        if not connects.allow(who):
+            await ws.send_json(_error("too_many_connections"))
+            await _safe_close(ws, _CLOSE_TRY_AGAIN, "too many connections")
+            return
         pipeline = getattr(app.state, "pipeline", None)
         if pipeline is None:
             await ws.send_json(_error("service_unavailable", "recognition pipeline not loaded"))
             await _safe_close(ws, _CLOSE_INTERNAL, "pipeline unavailable")
+            return
+
+        usage = app.state.usage
+        refused = usage.open(who)
+        if refused:
+            stats["rejected_connections"] = stats.get("rejected_connections", 0) + 1
+            await ws.send_json(_error(refused))
+            await _safe_close(ws, _CLOSE_TRY_AGAIN, refused)
             return
 
         from echo.pipeline import SessionLimitError, TrackingBusyError
@@ -217,11 +239,13 @@ def register_websockets(app: FastAPI) -> None:
         try:
             session = await asyncio.to_thread(pipeline.create_session)
         except SessionLimitError as exc:
+            usage.close(who)
             stats["rejected_connections"] = stats.get("rejected_connections", 0) + 1
             await ws.send_json(_error("server_busy", str(exc)))
             await _safe_close(ws, _CLOSE_TRY_AGAIN, "server busy")
             return
         except Exception:
+            usage.close(who)
             logger.exception("Could not create translation session")
             await ws.send_json(_error("service_unavailable"))
             await _safe_close(ws, _CLOSE_INTERNAL)
@@ -234,6 +258,10 @@ def register_websockets(app: FastAPI) -> None:
         settings_keys = {"sign_language", "target_languages", "confidence_threshold", "video_aspect", "fluent"}
         rewrites: set[asyncio.Task] = set()
         recorder = _SessionRecorder()
+        # Messages per second for this connection: a camera sends at most 60.
+        frames = TokenBucket(frames_per_second * 60, frames_per_second * 2)
+        too_fast = 0
+        charged_at = time.monotonic()
 
         async def _finish_sentence(sentence: dict[str, Any], language: str, targets: list[str]) -> None:
             text, source = sentence.get("text", ""), "rules"
@@ -279,6 +307,22 @@ def register_websockets(app: FastAPI) -> None:
                     break
                 if msg["type"] == "websocket.disconnect":
                     break
+
+                now = time.monotonic()
+                if now - charged_at >= 10:
+                    spent = usage.charge(who, now - charged_at)
+                    charged_at = now
+                    if spent:
+                        await ws.send_json(_error(spent))
+                        await _safe_close(ws, _CLOSE_POLICY, spent)
+                        break
+                if not frames.allow("c"):
+                    too_fast += 1
+                    if too_fast > 300:
+                        await _safe_close(ws, _CLOSE_POLICY, "too many messages")
+                        break
+                    await ws.send_json(_error("slow_down"))
+                    continue
 
                 frame_bytes: bytes | None = None
                 message: dict[str, Any] = {}
@@ -416,6 +460,8 @@ def register_websockets(app: FastAPI) -> None:
                 task.cancel()
             recorder.save()
             session.close()
+            usage.charge(who, time.monotonic() - charged_at)
+            usage.close(who)
             stats["active_connections"] = pipeline.active_sessions
             logger.info("Translation session closed — %d active", pipeline.active_sessions)
 
@@ -499,7 +545,7 @@ def register_websockets(app: FastAPI) -> None:
                         # Public servers only keep recordings people agreed to share.
                         await ws.send_json(_error("consent_required"))
                         continue
-                    if not limiter.allow(client_key(ws)):
+                    if not limiter.allow(client_key(ws, proxy_hops)):
                         await ws.send_json(_error("rate_limited", "Too many recordings — try again later."))
                         continue
                     to_review = review_required and shared

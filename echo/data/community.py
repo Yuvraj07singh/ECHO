@@ -86,9 +86,11 @@ class RateLimiter:
             if len(q) >= self.max_events:
                 return False
             q.append(now)
-            if len(self._events) > 10_000:  # bound memory
-                for k in [k for k, v in self._events.items() if not v]:
+            if len(self._events) > 10_000:  # bound memory: forget callers with nothing in the window
+                for k in [k for k, v in self._events.items() if not v or now - v[-1] > self.window]:
                     del self._events[k]
+                while len(self._events) > 10_000:  # still too many (many fresh addresses): oldest first
+                    del self._events[next(iter(self._events))]
             return True
 
 

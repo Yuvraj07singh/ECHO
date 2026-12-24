@@ -53,7 +53,12 @@
     consent_required: 'Tick the box to share your recording — this server only keeps shared recordings.',
     rate_limited: 'You’ve recorded a lot in the last hour. Take a break and try again later.',
     review_queue_full: 'The review queue is full right now. Please try again later.',
+    too_many_sessions: 'Echo is already open in another tab. Close it to use Echo here.',
+    too_many_connections: 'Reconnecting too often. Waiting a moment.',
+    daily_limit: 'Echo has reached today’s limit for this free demo. Please come back tomorrow.',
   };
+  // After these, wait before reconnecting (milliseconds).
+  const HOLD_OFF = { too_many_sessions: 30000, too_many_connections: 30000, daily_limit: 600000 };
 
   // -----------------------------------------------------------------------
   // UI helpers
@@ -476,6 +481,7 @@
     let ws = null;
     let reconnectTimer = null;
     let reconnectDelay = 1000;
+    let holdOff = 0;
     let active = false;
     let mode = 'none';
     let tracker = null;
@@ -538,6 +544,7 @@
         inFlight = Math.max(0, inFlight - 1);
         if (payload.error) {
           if (payload.error === 'server_busy') reconnectDelay = Math.max(reconnectDelay, 5000);
+          if (HOLD_OFF[payload.error]) holdOff = HOLD_OFF[payload.error];
           const msg = SERVER_ERRORS[payload.error];
           if (msg && payload.error !== 'invalid_landmarks') showToast(msg, 'error');
           return;
@@ -553,7 +560,8 @@
         inFlight = 0;
         if (o.onConnection) o.onConnection('disconnected');
         clearTimeout(reconnectTimer);
-        reconnectTimer = setTimeout(connect, reconnectDelay);
+        reconnectTimer = setTimeout(connect, Math.max(reconnectDelay, holdOff));
+        holdOff = 0;
         reconnectDelay = Math.min(reconnectDelay * 2, 30000);
       };
       ws.onerror = () => {};
