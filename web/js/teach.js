@@ -183,12 +183,14 @@
       fill.style.width = '0%';
       try {
         setStage('…', 'Starting the camera…');
+        const wasOn = !!(opts.video && opts.video.srcObject);
         if (!(await opts.ensureCamera())) throw new Error('Echo needs the camera to learn a sign.');
         showPreview();
         setStage('…', 'Getting hand tracking ready…');
         if (!(await waitForDevice(stream))) {
           throw new Error('Teaching needs hand tracking in the browser, which isn’t running here. Try the latest Chrome.');
         }
+        if (!wasOn) await sleep(1500); // hand tracking warms up on its first frames
         for (const n of ['3', '2', '1']) {
           if (state.cancelled) return;
           setStage(n, `Get ready to sign “${formatSign(label)}”.`, 'count');
