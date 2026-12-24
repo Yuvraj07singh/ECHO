@@ -88,7 +88,7 @@
         sign_language: settings.signLanguage,
         target_languages: requestedTargets(),
         confidence_threshold: settings.confidenceThreshold,
-        fluent: settings.fluent !== false,
+        fluent: settings.fluent === true,
       }),
       showLandmarks: () => settings.showLandmarks,
       onConnection: (state) => setConn(wsDot, wsText, state),
@@ -449,7 +449,7 @@
       threshVal.textContent = Number(settings.confidenceThreshold).toFixed(2);
       resSelect.value = settings.resolution;
       showLmToggle.checked = settings.showLandmarks;
-      $('fluent-toggle').checked = settings.fluent !== false;
+      $('fluent-toggle').checked = settings.fluent === true;
       modal.querySelectorAll('#target-langs-checkboxes input').forEach((cb) => {
         cb.checked = settings.targetLangs.includes(cb.value);
       });

@@ -73,7 +73,7 @@
         // English needs no translation: ask for none.
         target_languages: code === 'en' ? [] : [code],
         confidence_threshold: settings.confidenceThreshold,
-        fluent: settings.fluent !== false,
+        fluent: settings.fluent === true,
       };
     },
     showLandmarks: () => settings.showLandmarks,
@@ -112,7 +112,7 @@
   });
 
   const fluentToggle = $('fluent-toggle');
-  fluentToggle.checked = settings.fluent !== false;
+  fluentToggle.checked = settings.fluent === true;
   fluentToggle.addEventListener('change', () => {
     settings.fluent = fluentToggle.checked;
     E.saveSettings(settings);

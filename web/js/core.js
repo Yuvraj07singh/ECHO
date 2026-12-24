@@ -24,8 +24,11 @@
     autoSpeak: false,
     hearingLang: '',
     speakSigns: true,
-    fluent: true,      // read signs that flow into each other (no pauses needed)
+    // Read signs that flow into each other.  Off by default: on real webcam clips of everyday words
+    // the one-sign-at-a-time reader got 4 of 5 right, the fluent reader 3 of 5.
+    fluent: false,
     captionSize: 1,
+    settingsVersion: 2,
   };
 
   const LANG_NAMES = {
@@ -81,6 +84,11 @@
       saved = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {};
     } catch (_) {}
     const s = Object.assign({}, DEFAULT_SETTINGS, saved);
+    // Version 2: fluent signing became opt-in; earlier visitors had it saved as on by default.
+    if ((saved.settingsVersion || 1) < 2) {
+      s.fluent = false;
+      s.settingsVersion = 2;
+    }
     if (!['asl', 'isl'].includes(s.signLanguage)) s.signLanguage = 'asl';
     if (!Array.isArray(s.targetLangs) || !s.targetLangs.length) s.targetLangs = DEFAULT_SETTINGS.targetLangs.slice();
     return s;
