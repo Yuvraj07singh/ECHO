@@ -93,12 +93,11 @@
       onTracked: (r) => {
         latestTracked = r;
       },
+      // What the tracker sees right now (server replies arrive later and only for some frames).
       onHands: (has, low) => {
         handsLow = low;
-        if (low) {
-          landmarkBadge.textContent = 'Hands too low: move back a little';
-          landmarkBadge.className = 'chip warn';
-        }
+        landmarkBadge.textContent = low ? 'Hands too low: move back a little' : has ? 'Hands tracked' : 'No hands';
+        landmarkBadge.className = low ? 'chip warn' : has ? 'chip ok' : 'chip';
       },
       onPrediction: handlePrediction,
     });
@@ -177,7 +176,7 @@
         placeholder.classList.add('hidden');
         camStatus.innerHTML = '<span class="dot warn"></span>Simulated';
       }
-      if (!handsLow) {
+      if (!handsLow && signStream.mode !== 'device') {
         landmarkBadge.textContent = data.landmarks_found ? 'Hands tracked' : 'No hands';
         landmarkBadge.className = data.landmarks_found ? 'chip ok' : 'chip';
       }
@@ -1009,6 +1008,7 @@
 
     let lastHistory = null;
 
+    let drawnVocab = '';
     async function load() {
       try {
         const [stats, ready, asl, isl, community] = await Promise.all([
@@ -1061,8 +1061,13 @@
         $('sys-device').textContent = s.device || '—';
         $('sys-rejected').textContent = String(s.rejected_connections ?? 0);
 
-        $('vocab-asl').replaceChildren(...asl.map((w) => el('span', '', formatSign(w))));
-        $('vocab-isl').replaceChildren(...isl.map((w) => el('span', '', formatSign(w))));
+        // ~3,200 words: draw the lists once, not on every refresh (that froze phones while scrolling).
+        const vocabKey = `${asl.length}/${isl.length}`;
+        if (vocabKey !== drawnVocab) {
+          drawnVocab = vocabKey;
+          $('vocab-asl').replaceChildren(...asl.map((w) => el('span', '', formatSign(w))));
+          $('vocab-isl').replaceChildren(...isl.map((w) => el('span', '', formatSign(w))));
+        }
         $('sys-vocab').textContent = `${new Set([...asl, ...isl]).size} signs`;
 
         if (community.ok) {
@@ -1196,15 +1201,22 @@
       area.append(details);
     }
 
+    // Redraw the chart only when the width changes: on phones, scrolling shows and hides the
+    // address bar, which fires "resize" with a new height every time.
     let resizeTimer = null;
+    let chartWidth = window.innerWidth;
     window.addEventListener('resize', () => {
+      if (window.innerWidth === chartWidth) return;
+      chartWidth = window.innerWidth;
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => lastHistory && renderTraining(lastHistory), 150);
     });
 
     $('refresh-dashboard-btn').addEventListener('click', load);
     load();
-    setInterval(load, 5000);
+    setInterval(() => {
+      if (!document.hidden) load();
+    }, 5000);
   }
 
   if (PAGE === 'translator') initTranslator();
