@@ -61,6 +61,9 @@ SIGN_LANGUAGES = {
 }
 
 
+_DIAG_START = time.time()
+
+
 def register_routes(app: FastAPI) -> None:
     """Attach all HTTP routes to *app*."""
 
@@ -198,6 +201,7 @@ def register_routes(app: FastAPI) -> None:
             "proxy_hops": api_cfg.get("proxy_hops"),
             "headers": {k: v for k, v in request.headers.items() if k.lower() in wanted},
             "peer": request.client.host if request.client else None,
+            "instance": f"{__import__('socket').gethostname()}:{__import__('os').getpid()}:{_DIAG_START}",
         }
 
     @app.get("/api/config")
