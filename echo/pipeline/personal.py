@@ -22,7 +22,7 @@ import logging
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Collection, Optional
 
 import numpy as np
 
@@ -225,12 +225,16 @@ class SessionSigns(PersonalSigns):
         self._emb = {**self._emb, language: emb[rows] if rows else np.zeros((0, EMBED_DIM), np.float32)}
 
     def match(self, language: str, embedding: Optional[np.ndarray],
-              similarity: float = MATCH_SIMILARITY, margin: float = MATCH_MARGIN) -> Optional[PersonalMatch]:
+              similarity: float = MATCH_SIMILARITY, margin: float = MATCH_MARGIN,
+              known: Optional[Collection[str]] = None) -> Optional[PersonalMatch]:
+        """Words the sign model already knows (``known``) count after one correction;
+        new words need MIN_EXAMPLES takes."""
         labels = self._labels.get(language, [])
         counts = {lab: labels.count(lab) for lab in set(labels)}
-        if not any(c >= MIN_EXAMPLES for c in counts.values()):
+        need = {lab: 1 if known is not None and lab in known else MIN_EXAMPLES for lab in counts}
+        rows = [i for i, lab in enumerate(labels) if counts[lab] >= need[lab]]
+        if not rows:
             return None
-        rows = [i for i, lab in enumerate(labels) if counts[lab] >= MIN_EXAMPLES]
         saved = self._labels, self._emb
         self._labels = {language: [labels[i] for i in rows]}
         self._emb = {language: self._emb[language][rows]}

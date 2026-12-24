@@ -135,6 +135,11 @@ def register_routes(app: FastAPI) -> None:
             "status": "healthy",
             "pipeline_loaded": pipeline_ok,
             "demo_mode": pipeline.demo_mode if pipeline_ok else True,
+            # Signs each language's sequence model knows (what visitors can actually sign).
+            "sign_models": {
+                lang: len(model.meta.get("labels") or [])
+                for lang, model in (getattr(pipeline, "_sequence_models", None) or {}).items()
+            } if pipeline_ok else {},
             "simulation_enabled": bool(app.state.config["api"].get("enable_simulation")),
             "collector_enabled": bool(app.state.config["api"].get("enable_collector", True)),
             "review_required": bool(app.state.config["api"].get("review_required")),
