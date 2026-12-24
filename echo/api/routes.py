@@ -175,6 +175,8 @@ def register_routes(app: FastAPI) -> None:
             "camera": cfg.get("camera", {}),
             "translation": cfg.get("translation", {}),
             "landmarks": cfg.get("landmarks", {}),
+            # Whether camera images may be sent here when a browser can't track hands itself.
+            "server_tracking": int(cfg.get("api", {}).get("max_server_tracking", 0)) > 0,
         }
 
     @app.get("/api/languages")

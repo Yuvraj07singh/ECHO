@@ -2354,6 +2354,26 @@ details.table-view td:first-child {
     top: 12px;
     left: 12px;
     right: 12px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .stage-chips .group {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .stage-chips .chip {
+    font-size: 12px;
+    padding: 5px 10px;
+  }
+
+  /* A phone held upright films a tall picture: give it a tall frame instead of black bars. */
+  .stage {
+    aspect-ratio: 3 / 4;
+    min-height: 0;
+    max-height: 72vh;
+    max-height: 72dvh;
   }
 
   .conn span:last-child {
