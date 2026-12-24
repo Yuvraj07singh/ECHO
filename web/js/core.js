@@ -42,6 +42,8 @@
     [13, 17], [17, 18], [18, 19], [19, 20], [0, 17],
   ];
 
+  const MAX_IN_FLIGHT = 30;
+
   const SERVER_ERRORS = {
     server_busy: 'Echo is busy right now. Reconnecting shortly.',
     server_tracking_busy: 'This browser can’t track hands on your device. Try an up-to-date Chrome, Edge or Safari.',
@@ -278,6 +280,23 @@
     'jawOpen', 'mouthPucker', 'cheekPuff', 'noseSneerLeft', 'noseSneerRight',
   ];
   let trackerPromise = null;
+  let prefetched = false;
+
+  // Start downloading the tracking models (about 25 MB) as soon as a camera page opens, so they are
+  // usually in the browser cache by the time the person presses Start.  Cached for 30 days after.
+  function prefetchTracker() {
+    if (prefetched || trackerPromise || typeof fetch !== 'function') return;
+    prefetched = true;
+    const files = [
+      'vision_wasm_internal.wasm', 'holistic_landmarker.task', 'hand_landmarker.task',
+      'vision_wasm_internal.js', 'vision_bundle.mjs',
+    ];
+    const go = () => files.forEach((f) => {
+      fetch(`${MP_BASE}/${f}?v=${MP_VER}`, { priority: 'low' }).then((r) => r.arrayBuffer()).catch(() => {});
+    });
+    if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 1500 });
+    else setTimeout(go, 500);
+  }
 
   function loadTracker() {
     if (trackerPromise) return trackerPromise;
@@ -475,6 +494,7 @@
    *   showLandmarks()          → bool
    */
   function createSignStream(o) {
+    prefetchTracker();
     const video = o.video;
     const capture = document.createElement('canvas');
     const captureCtx = capture.getContext('2d');
@@ -610,8 +630,9 @@
       // With no hands in view, a few frames per second are enough to reset.
       const due = r.hands || lastHands || now - lastSend > 250;
       lastHands = r.hands;
-      // Up to 4 frames on the way: a distant server must not cut the frame rate.
-      if (due && open() && inFlight < 4) {
+      // Up to a second of frames on the way: the reader needs every frame, and a server across
+      // the world answers 300+ ms later (4 in flight let only ~12 of 30 frames a second through).
+      if (due && open() && inFlight < MAX_IN_FLIGHT) {
         const msg = { landmarks: r.vector, seq: (seq += 1) };
         if (r.face) msg.face = r.face;
         ws.send(JSON.stringify(aspectField(msg)));
@@ -906,6 +927,7 @@
     drawLandmarks,
     mountPlaceholderHand,
     loadTracker,
+    prefetchTracker,
     createSignStream,
     speech: {
       speak,
