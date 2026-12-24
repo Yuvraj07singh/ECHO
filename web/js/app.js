@@ -60,9 +60,6 @@
     const historyList = $('history-list');
     const langTag = $('lang-tag');
     const vocabChips = $('vocab-chips');
-    const quickTeachInput = $('quick-teach-input');
-    const quickTeachBtn = $('quick-teach-btn');
-    const quickTeachCard = $('quick-teach-card');
 
     let stream = null;
     let sentenceWords = [];
@@ -139,8 +136,7 @@
           tick();
         }
       }
-      // Public servers keep only shared, reviewed recordings: teach via Contribute.
-      if ((h.collector_enabled === false || h.review_required) && quickTeachCard) quickTeachCard.classList.add('hidden');
+      if (h.collector_enabled === false) $('share-signs-link').classList.add('hidden');
       modeBadge.textContent = h.demo_mode === false ? 'Trained model' : 'Handshapes';
     });
 
@@ -253,7 +249,7 @@
         sentenceEl.classList.add('placeholder-text');
         return;
       }
-      const words = sentenceWords.map((w, i) => (i === 0 ? w : w.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())));
+      const words = E.sentenceWords(sentenceWords);
       sentenceEl.textContent = words.join(' ');
       sentenceEl.classList.remove('placeholder-text');
       sentenceEl.append(el('span', 'caret'));
@@ -324,78 +320,19 @@
     $('placeholder-start-btn').addEventListener('click', startCamera);
     demoSimBtn.addEventListener('click', () => signStream.simulate());
 
-    // Quick teach: ~2 s of this camera, kept on this computer only.
-    quickTeachBtn.addEventListener('click', () => {
-      const label = quickTeachInput.value.trim().replace(/\s+/g, '_');
-      if (!label) {
-        quickTeachInput.focus();
-        return showToast('Give the sign a name first.', 'info');
-      }
-      if (!stream || !video.videoWidth) return showToast('Start the camera first.', 'info');
-
-      quickTeachBtn.disabled = true;
-      quickTeachBtn.textContent = 'Hold…';
-      const cws = new WebSocket(E.wsUrl('/ws/collect'));
-      const capture = document.createElement('canvas');
-      let count = 0;
-      let timer = null;
-      const done = () => {
-        if (timer) clearInterval(timer);
-        quickTeachBtn.disabled = false;
-        quickTeachBtn.textContent = 'Record';
-      };
-
-      cws.onopen = () => {
-        cws.send(JSON.stringify({ command: 'start', label, language: settings.signLanguage, consent: false,
-          video_aspect: video.videoWidth ? video.videoHeight / video.videoWidth : null }));
-        timer = setInterval(() => {
-          if (count >= 30) {
-            clearInterval(timer);
-            timer = null;
-            cws.send(JSON.stringify({ command: 'stop' }));
-            return;
-          }
-          if (signStream.mode === 'device' && latestTracked) {
-            cws.send(JSON.stringify({ command: 'frame', landmarks: latestTracked.vector }));
-          } else {
-            capture.width = 320;
-            capture.height = 240;
-            capture.getContext('2d').drawImage(video, 0, 0, 320, 240);
-            cws.send(JSON.stringify({ command: 'frame', frame: capture.toDataURL('image/jpeg', 0.8).split(',')[1] }));
-          }
-          count += 1;
-        }, 70);
-      };
-
-      cws.onmessage = (evt) => {
-        let msg = {};
-        try {
-          msg = JSON.parse(evt.data);
-        } catch (_) {}
-        if (msg.error) {
-          done();
-          cws.close();
-          showToast(E.SERVER_ERRORS[msg.error] || 'Couldn’t record that sign.', 'error');
-        } else if (msg.status === 'stopped') {
-          done();
-          cws.close();
-          if (msg.saved) {
-            quickTeachInput.value = '';
-            showToast(`Learned “${formatSign(label)}”. Try signing it now.`, 'success');
-            renderVocab();
-          } else {
-            showToast('No hands were seen. Try again with your hands in view.', 'error');
-          }
-        }
-      };
-      cws.onerror = () => {
-        done();
-        showToast('Couldn’t reach Echo to record.', 'error');
-      };
-    });
-    quickTeachInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') quickTeachBtn.click();
-    });
+    // Teach Echo: the visitor's own signs (fingerprints kept in this browser only).
+    const renderMySigns = window.EchoTeach.mountList($('my-signs'), () => signStream);
+    $('teach-open-btn').addEventListener('click', () =>
+      window.EchoTeach.open({
+        getStream: () => signStream,
+        video,
+        ensureCamera: async () => {
+          if (!stream) await startCamera();
+          return !!stream;
+        },
+        onChange: renderMySigns,
+      })
+    );
 
     targetLangSelect.addEventListener('change', () => {
       settings.targetLang = targetLangSelect.value;

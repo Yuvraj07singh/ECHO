@@ -94,6 +94,56 @@
     return s;
   }
 
+  // ---- Teach Echo: the visitor's own signs, kept in this browser only ----------------------
+  // Each taught sign is a few "fingerprints" (256 numbers from the sign model), never video or
+  // hand positions.  They are sent to the visitor's own live session on every visit.
+  const PERSONAL_KEY = 'echo_personal_v1';
+
+  function loadPersonal() {
+    try {
+      const items = JSON.parse(localStorage.getItem(PERSONAL_KEY));
+      return Array.isArray(items) ? items.filter((i) => i && i.label && Array.isArray(i.embeddings)) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  let personalNames = null;
+  function isPersonal(word) {
+    if (!personalNames) personalNames = new Set(loadPersonal().map((i) => i.label));
+    return personalNames.has(word);
+  }
+
+  /** Words of a sentence, the first capitalised as given and the rest in lower case (names kept). */
+  function sentenceWords(words) {
+    return words.map((w, i) => (i === 0 || isPersonal(w) ? w : w.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())));
+  }
+
+  function savePersonal(items) {
+    personalNames = null;
+    try {
+      localStorage.setItem(PERSONAL_KEY, JSON.stringify(items));
+    } catch (_) {}
+  }
+
+  function rememberTaught(reply) {
+    const items = loadPersonal();
+    let item = items.find((i) => i.label === reply.label && i.language === reply.language);
+    if (!item || item.model !== reply.model) {
+      if (item) items.splice(items.indexOf(item), 1);
+      item = { label: reply.label, language: reply.language, model: reply.model, embeddings: [] };
+      items.push(item);
+    }
+    item.embeddings.push(reply.embedding);
+    item.embeddings = item.embeddings.slice(-6);
+    savePersonal(items);
+    return item;
+  }
+
+  function forgetTaught(label, language) {
+    savePersonal(loadPersonal().filter((i) => !(i.label === label && i.language === language)));
+  }
+
   function saveSettings(settings) {
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
@@ -103,6 +153,7 @@
   /** "thank_you" → "Thank you", "i_love_you" → "I love you", "L" → "L" */
   function formatSign(sign) {
     if (!sign) return '';
+    if (isPersonal(sign)) return String(sign); // taught by the visitor: keep it as they typed it
     const text = String(sign).replace(/_/g, ' ').trim();
     if (text.length <= 1 || /^ok$/i.test(text)) return text.toUpperCase();
     const lower = text.toLowerCase().replace(/\bi\b/g, 'I');
@@ -613,6 +664,7 @@
         reconnectDelay = 1000;
         sentAspect = 0;
         sendSettings();
+        sendPersonal();
       };
       ws.onmessage = (evt) => {
         let payload = null;
@@ -623,6 +675,21 @@
         if (payload.type === 'sentence_final') {
           // Unsolicited: a finished sentence, translated (and maybe AI-rewritten).
           if (o.onSentenceFinal) o.onSentenceFinal(payload);
+          return;
+        }
+        if (payload.type === 'teach' || payload.type === 'personal') {
+          if (payload.type === 'teach' && teachWaiter) {
+            const w = teachWaiter;
+            teachWaiter = null;
+            clearTimeout(w.timer);
+            w.resolve(payload);
+          }
+          return;
+        }
+        if (payload.teaching) {
+          // A frame recorded for Teach Echo: nothing to show but whether hands were seen.
+          inFlight = Math.max(0, inFlight - 1);
+          if (teachFrameCb) teachFrameCb(payload);
           return;
         }
         inFlight = Math.max(0, inFlight - 1);
@@ -642,6 +709,11 @@
       };
       ws.onclose = () => {
         inFlight = 0;
+        if (teachWaiter) {
+          clearTimeout(teachWaiter.timer);
+          teachWaiter.reject(new Error('Lost the connection to Echo. Try again.'));
+          teachWaiter = null;
+        }
         if (o.onConnection) o.onConnection('disconnected');
         clearTimeout(reconnectTimer);
         reconnectTimer = setTimeout(connect, Math.max(reconnectDelay, holdOff));
@@ -649,6 +721,30 @@
         reconnectDelay = Math.min(reconnectDelay * 2, 30000);
       };
       ws.onerror = () => {};
+    }
+
+    function sendPersonal() {
+      const items = loadPersonal();
+      // One message per sign keeps each message small.
+      if (open()) items.forEach((i) => ws.send(JSON.stringify({ personal: [i] })));
+    }
+
+    let teachWaiter = null;
+    let teachFrameCb = null;
+    function teachCommand(command, timeoutMs = 8000) {
+      return new Promise((resolve, reject) => {
+        if (!open()) {
+          reject(new Error('Not connected to Echo yet. Try again in a moment.'));
+          return;
+        }
+        if (teachWaiter) teachWaiter.reject(new Error('cancelled'));
+        const timer = setTimeout(() => {
+          teachWaiter = null;
+          reject(new Error('Echo didn’t answer. Try again.'));
+        }, timeoutMs);
+        teachWaiter = { resolve, reject, timer };
+        ws.send(JSON.stringify({ teach: command }));
+      });
     }
 
     function sendSettings() {
@@ -765,6 +861,22 @@
     return {
       connect,
       sendSettings,
+      teachStart(label, onFrame) {
+        teachFrameCb = onFrame || null;
+        return teachCommand({ action: 'start', label });
+      },
+      teachStop() {
+        teachFrameCb = null;
+        return teachCommand({ action: 'stop' }, 15000);
+      },
+      teachCancel() {
+        teachFrameCb = null;
+        return open() ? teachCommand({ action: 'cancel' }).catch(() => {}) : Promise.resolve();
+      },
+      forget(label, language) {
+        forgetTaught(label, language);
+        if (open()) teachCommand({ action: 'forget', label }).catch(() => {});
+      },
       get mode() { return mode; },
       get tracker() { return tracker; },
       async start() {
@@ -1001,6 +1113,10 @@
     loadTracker,
     prefetchTracker,
     trackingLabel,
+    loadPersonal,
+    rememberTaught,
+    isPersonal,
+    sentenceWords,
     createSignStream,
     speech: {
       speak,

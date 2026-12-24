@@ -254,7 +254,7 @@
     lastMsg.words.push(word);
     lastMsg.spoken.push(spoken);
     lastMsg.at = now;
-    const words = lastMsg.words.map((w, i) => (i === 0 ? w : w.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())));
+    const words = E.sentenceWords(lastMsg.words);
     lastMsg.node.querySelector('.msg-text').textContent = words.join(' ');
     // Show what was said aloud when it differs (another language).
     const said = lastMsg.spoken.join(' ');
@@ -427,6 +427,16 @@
   }
 
   $('talk-start-btn').addEventListener('click', startCamera);
+  $('talk-teach-btn').addEventListener('click', () =>
+    window.EchoTeach.open({
+      getStream: () => signStream,
+      video,
+      ensureCamera: async () => {
+        if (!stream) await startCamera();
+        return !!stream;
+      },
+    })
+  );
   camBtn.addEventListener('click', stopCamera);
   E.mountPlaceholderHand('talk-placeholder-hand', 'hello');
 

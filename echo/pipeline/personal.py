@@ -16,8 +16,10 @@ after it.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -28,7 +30,7 @@ from echo.pipeline.sequence import SignSegmenter, active_span, clip_features
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["PersonalSigns", "PersonalMatch", "cut_signs"]
+__all__ = ["PersonalSigns", "PersonalMatch", "SessionSigns", "clean_label", "cut_signs", "model_key"]
 
 # How alike two fingerprints must be (cosine similarity) — calibrated with
 # scripts/calibrate_personal.py on held-out signers.
@@ -148,3 +150,91 @@ class PersonalSigns:
         if top < similarity or top - runner < margin:
             return None
         return PersonalMatch(top_label, float(top), float(top - runner), n[top_label])
+
+
+# ---------------------------------------------------------------------------
+# Signs taught in one browser session ("Teach Echo" on a public server)
+# ---------------------------------------------------------------------------
+EMBED_DIM = 256
+
+
+def clean_label(value: object) -> str:
+    """A taught word as shown to people: letters (any script, with its vowel signs), digits,
+    spaces, ' and -; at most 30 characters."""
+    label = " ".join(str(value or "").split())
+
+    def ok(ch: str) -> bool:
+        return unicodedata.category(ch)[0] in "LMN" or ch in " '-"
+
+    if not label or len(label) > 30 or unicodedata.category(label[0])[0] not in "LN" or not all(map(ok, label)):
+        raise ValueError("use letters, numbers, spaces or dashes (up to 30)")
+    return label
+
+
+def model_key(model: object) -> str:
+    """Which sign model made a fingerprint: fingerprints from another model don't compare."""
+    key = getattr(model, "_echo_model_key", None)
+    if key is None:
+        meta = getattr(model, "meta", {}) or {}
+        key = hashlib.sha1(json.dumps(meta, sort_keys=True, default=str).encode()).hexdigest()[:12]
+        try:
+            model._echo_model_key = key
+        except AttributeError:
+            pass
+    return key
+
+
+class SessionSigns(PersonalSigns):
+    """One visitor's taught signs, held in memory for their connection only.
+
+    The browser keeps the fingerprints (never video or landmarks) and sends
+    them again when it reconnects, so nothing is stored on the server.
+    """
+
+    MAX_WORDS = 40
+    MAX_EXAMPLES = 6
+
+    def __init__(self) -> None:
+        super().__init__(custom_dir="")
+        self._labels = {}
+        self._emb = {}
+
+    def add(self, language: str, label: str, embeddings: np.ndarray) -> int:
+        """Add examples of *label* (newest kept, at most MAX_EXAMPLES); returns how many it now has."""
+        e = np.asarray(embeddings, dtype=np.float32).reshape(-1, EMBED_DIM)
+        if not len(e) or not np.isfinite(e).all():
+            raise ValueError("bad fingerprint")
+        e = e / np.maximum(np.linalg.norm(e, axis=1, keepdims=True), 1e-6)
+        labels = list(self._labels.get(language, []))
+        emb = self._emb.get(language, np.zeros((0, EMBED_DIM), np.float32))
+        if label not in labels and len(set(labels)) >= self.MAX_WORDS:
+            raise ValueError(f"at most {self.MAX_WORDS} taught signs")
+        others = [i for i, lab in enumerate(labels) if lab != label]
+        mine = np.concatenate([emb[[i for i, lab in enumerate(labels) if lab == label]], e])[-self.MAX_EXAMPLES:]
+        self._labels = {**self._labels, language: [labels[i] for i in others] + [label] * len(mine)}
+        self._emb = {**self._emb, language: np.concatenate([emb[others], mine]).astype(np.float32)}
+        return len(mine)
+
+    def remove(self, language: str, label: str) -> None:
+        labels = self._labels.get(language, [])
+        rows = [i for i, lab in enumerate(labels) if lab != label]
+        if len(rows) == len(labels):
+            return
+        emb = self._emb.get(language)
+        self._labels = {**self._labels, language: [labels[i] for i in rows]}
+        self._emb = {**self._emb, language: emb[rows] if rows else np.zeros((0, EMBED_DIM), np.float32)}
+
+    def match(self, language: str, embedding: Optional[np.ndarray],
+              similarity: float = MATCH_SIMILARITY, margin: float = MATCH_MARGIN) -> Optional[PersonalMatch]:
+        labels = self._labels.get(language, [])
+        counts = {lab: labels.count(lab) for lab in set(labels)}
+        if not any(c >= MIN_EXAMPLES for c in counts.values()):
+            return None
+        rows = [i for i, lab in enumerate(labels) if counts[lab] >= MIN_EXAMPLES]
+        saved = self._labels, self._emb
+        self._labels = {language: [labels[i] for i in rows]}
+        self._emb = {language: self._emb[language][rows]}
+        try:
+            return super().match(language, embedding, similarity, margin)
+        finally:
+            self._labels, self._emb = saved
