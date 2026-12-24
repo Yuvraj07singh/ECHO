@@ -1,6 +1,7 @@
 """Sentences, fingerspelled names and facial grammar (questions, feelings)."""
 
 import numpy as np
+import pytest
 
 from echo.pipeline import RealtimePipeline
 from echo.pipeline.expression import FACE_CHANNELS, ExpressionReader, parse_face_vector
@@ -139,3 +140,48 @@ def test_spelled_words_become_names_in_the_sentence():
     words = [{"sign": "my", "expression": None}, {"sign": "name", "expression": None},
              {"sign": "priya sharma", "expression": None, "kind": "spelled"}]
     assert compose(words)["text"] == "My name Priya Sharma."
+
+
+class _GrowingSpeller:
+    """More letters the longer the hands spell; remembers which reads were live."""
+
+    meta = {"test_char_accuracy": 0.9}
+
+    def __init__(self, word):
+        self.word, self.calls = word, []
+
+    def read(self, frames, aspect, use_lm=True, letters_only=False):
+        self.calls.append(use_lm)
+        n = max(1, min(len(self.word), len(frames) // 10))
+        return self.word[:n], 0.8
+
+
+def test_spell_mode_shows_letters_as_they_come_then_says_the_word():
+    pipeline = RealtimePipeline(model_path=None, config={}, translate=False)
+    try:
+        s = pipeline.create_session(language="asl")
+        speller = _GrowingSpeller("yuvraj")
+        pipeline._spelling_models["asl"] = speller
+        s.update_settings(spell=True)
+        hand = _vec(right=_real_hand("ily"))
+        empty = np.zeros(189, dtype=np.float32)
+        live, final = [], []
+        for _ in range(60):
+            r = s.process_landmarks(hand)
+            assert not r["commit"]  # nothing is said while spelling
+            if "spelling" in r:
+                live.append(r["spelling"]["text"])
+        for _ in range(20):
+            r = s.process_landmarks(empty)
+            if r["commit"]:
+                final.append((r["prediction"], r["kind"], r["spelling"]))
+        assert live and live == sorted(live, key=len) and live[-1].startswith("yuv"), live
+        assert final == [("yuvraj", "spelled", {"text": "yuvraj", "final": True})], final
+        assert False in speller.calls and speller.calls[-1] is True  # live reads skip the letter context
+        with pytest.raises(ValueError):
+            s.update_settings(spell="yes")
+        s.update_settings(spell=False)
+        assert s.spell_mode is False
+        s.close()
+    finally:
+        pipeline.cleanup()

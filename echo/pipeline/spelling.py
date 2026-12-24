@@ -72,7 +72,8 @@ class SpellingModel:
             except Exception:
                 self.lm = None  # a broken file must not stop spelling
 
-    def read(self, frames: np.ndarray, aspect: float) -> Optional[tuple[str, float]]:
+    def read(self, frames: np.ndarray, aspect: float, use_lm: bool = True,
+             letters_only: bool = False) -> Optional[tuple[str, float]]:
         """(T, 189) frames -> (text, confidence 0..1), or None if no hand.
 
         Confidence is the model's average certainty over the characters it
@@ -86,6 +87,11 @@ class SpellingModel:
         if feats is None or len(feats) < 8:
             return None
         logp = self.session.run(None, {self.input_name: feats[None]})[0][0]
+        if letters_only:
+            # A name or word: only letters (and spaces) can be written; renormalise the rest.
+            keep = np.array([True] + [c.isalpha() or c == " " for c in self.chars])
+            logp = np.where(keep, logp, -1e9)
+            logp = logp - np.logaddexp.reduce(logp, axis=1, keepdims=True)
         best = logp.argmax(axis=1)
         text, probs, last = [], [], 0
         for t, k in enumerate(best):
@@ -96,7 +102,7 @@ class SpellingModel:
         if not text:
             return "", 0.0
         conf = float(np.mean(probs))  # how clearly the hands showed the letters
-        if self.lm is not None and len(text) >= 2:
+        if use_lm and self.lm is not None and len(text) >= 2:
             from echo.pipeline.ctc_lm import beam_decode
 
             # Weigh the hands against likely text ("www.goo?le.com" -> g), like reading messy handwriting.

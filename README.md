@@ -32,7 +32,8 @@ little open ISL data, so Echo puts ISL first.
 - **Speaks and translates:** recognised signs become English sentences ("YOUR NAME WHAT" → "What is your name?"),
   spoken aloud and translated into 12 languages.
 - **Reads the face as grammar:** raised eyebrows make a yes/no question, furrowed brows a *wh*-question.
-- **Fingerspelling:** ASL names spelled letter by letter, and the ISL alphabet.
+- **Fingerspelling:** turn on *Spell A–Z* and the letters appear as you spell; the word is said when you
+  lower your hands. ASL's moving alphabet (58% of letters right for signers it never saw) and the ISL alphabet.
 - **Teach Echo your own signs:** type a word (your name, your town), sign it three times, and Echo
   recognises it from then on. Only the model's 256-number fingerprint of each take is kept, in your browser.
 - **Learns from corrections:** when Echo reads a sign wrong (or misses it), tap the right word from its

@@ -1927,6 +1927,13 @@ input[type="range"]::-moz-range-thumb {
   .fix-bar { animation: none; }
 }
 
+/* Spell A–Z switch */
+.spell-btn.on {
+  background: var(--signal);
+  color: #fff;
+  box-shadow: none;
+}
+
 /* Teach Echo */
 .teach-card-note {
   margin: 0 0 12px;

@@ -153,6 +153,14 @@ _SPAN_MIN_FRAMES = 10
 # Fingerspelling (see echo.pipeline.spelling): a spelled stretch may run longer
 # than one sign; text is said when the reader is at least this sure.
 _SPELL_MAX_FRAMES = 330
+# Spell mode (the visitor turned on "Spell"): letters read so far are sent while the hands are
+# up, every few frames; the final word is read (with letter context) when they drop.
+_SPELL_LIVE_EVERY = 8
+_SPELL_LIVE_MIN_FRAMES = 12
+_SPELL_MODE_MIN_CONFIDENCE = 0.3
+# Spelling is deliberate: a word ends when the hands have been down ~0.5 s, not at a few
+# frames where the tracker lost the hand mid-word.
+_SPELL_MODE_END_ABSENT = 15
 _SPELL_MIN_CONFIDENCE = 0.45
 _LETTERS_MIN_CONFIDENCE = 0.7   # ISL still letters (echo.pipeline.letters)
 # Spelling the sign model never flagged must be clearer, and two letters or more.
@@ -949,6 +957,10 @@ class TranslationSession:
         self._unsaid_frames = 0  # signing frames since the last spoken word
         # Fluent signing: the continuous reader names signs without pauses.
         self.fluent = False  # the browser turns it on (setting "Fluent signing")
+        self.spell_mode = False  # the browser's "Spell" switch: read everything as letters
+        self._spell_buf: list[np.ndarray] = []
+        self._spell_absent = 0
+        self._spell_read_at = 0
         self._reader: ContinuousReader | None = None
         self._reader_lang: str | None = None
         self._fluent_queue: deque[tuple[str, float, str]] = deque()
@@ -1017,10 +1029,13 @@ class TranslationSession:
         confidence_threshold: Any = None,
         video_aspect: Any = None,
         fluent: Any = None,
+        spell: Any = None,
     ) -> None:
         """Validate and apply settings. Raises ``ValueError`` on bad input."""
         if fluent is not None and not isinstance(fluent, bool):
             raise ValueError("fluent must be true or false")
+        if spell is not None and not isinstance(spell, bool):
+            raise ValueError("spell must be true or false")
         lang = _validate_sign_language(sign_language) if sign_language is not None else None
         targets = (
             _validate_target_languages(target_languages) if target_languages is not None else None
@@ -1042,6 +1057,9 @@ class TranslationSession:
             if fluent is not None and fluent != self.fluent:
                 self.fluent = fluent
                 self._reset_locked()
+            if spell is not None and spell != self.spell_mode:
+                self.spell_mode = spell
+                self._spell_buf, self._spell_absent, self._spell_read_at = [], 0, 0
 
     # ------------------------------------------------------------------
     # Frame processing
@@ -1112,6 +1130,9 @@ class TranslationSession:
                     self._shape_word = None
                 if self._absent_run > _HANDS_DOWN_FRAMES:
                     self._hands_gone_since_commit = True
+
+                if self.spell_mode:
+                    return self._spell_step(raw_landmarks, has_hands, now, aspect, result)
 
                 # Moving signs: finished clips are classified as a whole.
                 clip = self._segmenter.feed(raw_landmarks, now, aspect)
@@ -1418,6 +1439,8 @@ class TranslationSession:
             payload["retract"] = raw_res["retract"]
         if raw_res.get("kind"):
             payload["kind"] = raw_res["kind"]
+        if "spelling" in raw_res:
+            payload["spelling"] = raw_res["spelling"]
         if include_landmarks:
             payload["landmarks"] = _extract_hand_points_2d(raw_res.get("raw_landmarks"))
         return payload
@@ -1555,6 +1578,65 @@ class TranslationSession:
         self._spelling = False
         return hit
 
+    def _spell_step(
+        self, raw: np.ndarray, has_hands: bool, now: float, aspect: float, result: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Spell mode: every raise of the hands is fingerspelling.  Shows the letters as they come
+        (``spelling: {text, final: false}``) and says the word when the hands drop."""
+        p = self._pipeline
+        reader = self._spell_reader()
+        if has_hands:
+            result["landmarks_found"] = True
+            self._spell_absent = 0
+            self._spell_buf.append(raw)
+            if len(self._spell_buf) > _SPELL_MAX_FRAMES:
+                self._spell_buf = self._spell_buf[-_SPELL_MAX_FRAMES:]
+                self._spell_read_at = 0
+            n = len(self._spell_buf)
+            if reader is not None and n >= _SPELL_LIVE_MIN_FRAMES and n - self._spell_read_at >= max(_SPELL_LIVE_EVERY, n // 20):
+                self._spell_read_at = n
+                read = reader(np.stack(self._spell_buf), aspect, True)
+                if read is not None:
+                    result["spelling"] = {"text": read[0].strip(), "final": False}
+            return result
+        if not self._spell_buf:
+            return result
+        self._spell_absent += 1
+        if self._spell_absent < _SPELL_MODE_END_ABSENT:
+            self._spell_buf.append(raw)
+            return result
+        # The hands-down frames at the end carry no letters.
+        self._spell_buf = self._spell_buf[: len(self._spell_buf) - (_SPELL_MODE_END_ABSENT - 1)] or self._spell_buf
+        clip = np.stack(self._spell_buf)
+        self._spell_buf, self._spell_absent, self._spell_read_at = [], 0, 0
+        read = reader(clip, aspect, False) if reader is not None else None
+        text, conf = (read[0].strip(), read[1]) if read else ("", 0.0)
+        if not text or conf < _SPELL_MODE_MIN_CONFIDENCE:
+            result["spelling"] = {"text": "", "final": True}
+            return result
+        self._hit_kind = "spelled"
+        self._last_clip_top_k = []
+        self._last_clip_emb = None
+        top_k = [{"label": text, "confidence": round(conf, 4)}]
+        result.update(prediction=text, confidence=round(conf, 4), top_k=top_k, commit=True, kind="spelled")
+        result["spelling"] = {"text": text, "final": True}
+        self._sentence.add(text, None, now, kind="spelled")
+        result["translated_text"] = p._translate(text, self.target_languages)
+        self._last_committed_sign, self._last_commit_time = text, now
+        return result
+
+    def _spell_reader(self):
+        """(frames, aspect, live) -> (text, confidence) | None for this language's fingerspelling:
+        ASL's moving-alphabet reader, or ISL's held-letter reader."""
+        p = self._pipeline
+        model = p._spelling_models.get(self.language)
+        if model is not None:
+            return lambda frames, aspect, live: model.read(frames, aspect, use_lm=not live, letters_only=True)
+        letters = p._letters_models.get(self.language)
+        if letters is not None:
+            return lambda frames, aspect, live: letters.spell(frames, aspect)
+        return None
+
     def _read_spelling(
         self, clip: np.ndarray, aspect: float, need: float, min_chars: int
     ) -> Optional[tuple[str, float, list[dict[str, Any]]]]:
@@ -1679,6 +1761,7 @@ class TranslationSession:
         if self._reader is not None:
             self._reader.reset()
         self._fluent_queue.clear()
+        self._spell_buf, self._spell_absent, self._spell_read_at = [], 0, 0
         self._candidate = None
         self._candidate_hits = 0
         self._candidate_misses = 0

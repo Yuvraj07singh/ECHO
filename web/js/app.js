@@ -86,6 +86,7 @@
         target_languages: requestedTargets(),
         confidence_threshold: settings.confidenceThreshold,
         fluent: settings.fluent === true,
+        spell: spell ? spell.on : false,
       }),
       showLandmarks: () => settings.showLandmarks,
       onConnection: (state) => setConn(wsDot, wsText, state),
@@ -166,7 +167,28 @@
       return lastTranslations[code] || lastSign;
     }
 
+    // Spell mode: letters appear as they are spelled; the word joins the sentence at the end.
+    const spell = E.spellSwitch($('spell-btn'), () => signStream.sendSettings());
+    function showSpelling(sp) {
+      if (sp.final && !sp.text) {
+        liveCaptionSign.textContent = 'Didn’t catch that. Spell again';
+        liveCaptionTrans.textContent = '';
+        liveCaption.classList.remove('empty');
+        return;
+      }
+      if (sp.final) return; // the committed word follows in the same reply
+      const letters = E.spacedLetters(sp.text);
+      liveCaptionSign.textContent = letters ? `${letters} _` : '_';
+      liveCaptionTrans.textContent = '';
+      liveCaption.classList.remove('empty');
+      predEl.textContent = letters || '…';
+      predEl.classList.remove('idle');
+      confPctEl.textContent = 'A–Z';
+      confBarEl.style.width = '0%';
+    }
+
     function handlePrediction(data) {
+      if (data.spelling) showSpelling(data.spelling);
       if (typeof data.fps === 'number' && data.fps >= 1) {
         const lat = typeof data.latency_ms === 'number' ? ` · ${Math.max(1, Math.round(data.latency_ms))} ms` : '';
         fpsBadge.textContent = `${data.fps.toFixed(0)} fps${lat}`;
