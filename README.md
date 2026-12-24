@@ -33,6 +33,8 @@ little open ISL data, so Echo puts ISL first.
   spoken aloud and translated into 12 languages.
 - **Reads the face as grammar:** raised eyebrows make a yes/no question, furrowed brows a *wh*-question.
 - **Fingerspelling:** ASL names spelled letter by letter, and the ISL alphabet.
+- **Teach Echo your own signs:** type a word (your name, your town), sign it three times, and Echo
+  recognises it from then on. Only the model's 256-number fingerprint of each take is kept, in your browser.
 - **Conversation mode:** the hearing person's speech becomes live captions for the signer.
 - **Sign dictionary:** every sign replayed by a real signer, with a *try it* mode that checks your signing.
 - **Private by design:** hand tracking runs in your browser, and only hand-position numbers reach the server, never video.
@@ -152,7 +154,8 @@ config.yaml       all settings
 ## Privacy
 
 - Camera video never leaves the browser. Only hand, pose and face-point numbers are sent.
-- Nothing you sign is stored on the public server: no accounts, no recordings.
+- Nothing you sign is stored on the public server: no accounts, no recordings. Signs you teach Echo
+  are kept as fingerprints in your own browser and sent only to your own live session.
 - Translation uses Google Translate or MyMemory, and live captions use the browser's speech recognition.
 
 Details are on the app's **About** page.

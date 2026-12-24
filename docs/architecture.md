@@ -34,7 +34,7 @@ camera frames instead, which are tracked server-side (`echo/core/landmark_extrac
 | Fingerspelling | `spelling.py`, `letters.py`, `ctc_lm.py` | ASL: a CTC character reader trained on whole spelled phrases, decoded with beam search and a 6-gram letter model (only when the hands show 2+ letters, so context never invents a word). ISL: still letter shapes. |
 | Sentences | `sentences.py` | Puts sign order into English ("YOUR NAME WHAT" → "What is your name?"). Optional Claude rewriting, off by default (`ECHO_AI_SENTENCES=1`). |
 | Face | `expression.py` | Raised brows mean a yes/no question, furrowed brows a *wh*-question. Read relative to each person's resting face. |
-| Personal | `personal.py` | Optional per-person calibration and fine-tuning ("Learn my signing", admin-only on public servers). |
+| Personal | `personal.py` | Optional per-person calibration and fine-tuning ("Learn my signing", admin-only on public servers). `SessionSigns`: **Teach Echo**, a visitor's own signs for one live session (nearest neighbour on the sign model's 256-d embedding; cosine ≥ 0.80, 2+ takes). The browser keeps the embeddings in `localStorage` and re-sends them on connect (`{"personal": [...]}`); a take is recorded with `{"teach": {"action": "start"/"stop"}}`. Entries from another model version (`model_key`) are skipped. |
 
 ### Features
 `clip_features()` (`sequence.py`) turns the raw `(T, 189)` frames into model features:

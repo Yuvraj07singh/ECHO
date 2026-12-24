@@ -366,6 +366,22 @@ def register_websockets(app: FastAPI) -> None:
                 if message.get("reset"):
                     session.reset()
 
+                # --- Teach Echo: record a sign / load signs taught on earlier visits ---
+                if "teach" in message:
+                    try:
+                        reply = await asyncio.to_thread(session.teach, message["teach"])
+                    except ValueError as exc:
+                        reply = {"type": "teach", "status": "error", "detail": str(exc)}
+                    await ws.send_json(reply)
+                    continue
+                if "personal" in message:
+                    try:
+                        reply = await asyncio.to_thread(session.load_personal, message["personal"])
+                    except ValueError as exc:
+                        reply = {"type": "personal", "status": "error", "detail": str(exc)}
+                    await ws.send_json(reply)
+                    continue
+
                 # --- simulation ---
                 if message.get("simulate"):
                     if not simulation_enabled:

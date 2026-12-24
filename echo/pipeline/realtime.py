@@ -37,7 +37,7 @@ import numpy as np
 
 from echo.pipeline.gesture_recognizer import DEFAULT_ASPECT, HELD_SIGNS, SignGestureRecognizer
 from echo.pipeline.expression import ExpressionReader, parse_face_vector
-from echo.pipeline.personal import PersonalSigns
+from echo.pipeline.personal import EMBED_DIM, PersonalSigns, SessionSigns, clean_label, cut_signs, model_key
 from echo.pipeline.sentences import SentenceBuilder
 from echo.pipeline.sequence import SPELLING_LABEL, SequenceModel, SignSegmenter, clip_features
 from echo.pipeline.continuous import ContinuousModel, ContinuousReader
@@ -172,6 +172,7 @@ _PERSONAL_SURE_EXTRA = 0.04
 _SHAPE_RETRACT_SECONDS = 2.0
 
 
+_TEACH_MAX_FRAMES = 300  # one taught sign: at most ~10 s of frames
 _FLUENT_MIN_CONFIDENCE = 0.5  # continuous reader: say a word at this certainty or more
 _FLUENT_SHAPE_STILL_SECONDS = 0.6  # fluent mode: hands still this long before a hand shape counts
 
@@ -961,6 +962,11 @@ class TranslationSession:
         self._armed = True  # may the last committed sign be said again?
         self._last_sign_seen = 0.0
 
+        # "Teach Echo": signs this visitor taught, kept for this connection only.
+        self._mine = SessionSigns()
+        self._teach_frames: list[np.ndarray] | None = None
+        self._teach_label = ""
+
         # Per-session stats
         self._frame_times: deque[float] = deque(maxlen=30)
         self._latencies: deque[float] = deque(maxlen=30)
@@ -1273,7 +1279,82 @@ class TranslationSession:
         Raises ``ValueError`` for malformed vectors.
         """
         vec = parse_landmark_vector(value, self._pipeline._feature_dim)
+        if self._teach_frames is not None:
+            # Recording a sign to teach: keep the frame, say nothing.
+            if len(self._teach_frames) < _TEACH_MAX_FRAMES:
+                self._teach_frames.append(vec.astype(np.float32))
+            hands = bool(np.any(vec[:126] != 0))
+            return {"teaching": True, "frames": len(self._teach_frames), "landmarks_found": hands}
         return self._payload(self.process_landmarks(vec, parse_face_vector(face)), include_landmarks=False)
+
+    # ------------------------------------------------------------------
+    # Teach Echo: a visitor's own signs (fingerprints only; see SessionSigns)
+    # ------------------------------------------------------------------
+    def teach(self, command: Any) -> dict[str, Any]:
+        """``{"action": "start", "label": ...}`` / ``{"action": "stop"}`` / ``{"action": "cancel"}``
+        / ``{"action": "forget", "label": ...}``.  Returns the reply to send."""
+        if not isinstance(command, dict):
+            raise ValueError("teach must be an object")
+        action = command.get("action")
+        if action == "start":
+            self._teach_label = clean_label(command.get("label"))
+            self._teach_frames = []
+            return {"type": "teach", "status": "recording", "label": self._teach_label}
+        if action == "cancel":
+            self._teach_frames = None
+            return {"type": "teach", "status": "cancelled"}
+        if action == "forget":
+            label = clean_label(command.get("label"))
+            self._mine.remove(self.language, label)
+            return {"type": "teach", "status": "forgotten", "label": label}
+        if action != "stop":
+            raise ValueError("unknown teach action")
+        frames, label = self._teach_frames, self._teach_label
+        self._teach_frames = None
+        if not frames:
+            raise ValueError("nothing recorded")
+        model = self._pipeline._sequence_models.get(self.language)
+        if model is None or not getattr(model, "has_embedding", False):
+            return {"type": "teach", "status": "unavailable", "label": label}
+        aspect = self.video_aspect or DEFAULT_ASPECT
+        seq = np.stack(frames)
+        clips = cut_signs(seq, aspect)
+        feats = [f for f in (clip_features(c, aspect, use_face=model.use_face) for c in clips) if f is not None]
+        if not feats:
+            return {"type": "teach", "status": "no_sign", "label": label}
+        # One take = one sign: if the cut found several pieces, keep the longest.
+        best = max(range(len(feats)), key=lambda i: len(clips[i]))
+        _, emb = model.predict(feats[best][None])
+        if emb is None:
+            return {"type": "teach", "status": "unavailable", "label": label}
+        examples = self._mine.add(self.language, label, emb)
+        return {
+            "type": "teach", "status": "done", "label": label, "language": self.language,
+            "model": model_key(model), "examples": examples,
+            "embedding": [round(float(x), 4) for x in emb[0]],
+        }
+
+    def load_personal(self, items: Any) -> dict[str, Any]:
+        """Fingerprints the browser kept from earlier visits: ``[{label, language, model, embeddings}]``."""
+        if not isinstance(items, list) or len(items) > SessionSigns.MAX_WORDS:
+            raise ValueError("personal must be a list of taught signs")
+        loaded = skipped = 0
+        for item in items:
+            try:
+                if not isinstance(item, dict):
+                    raise ValueError
+                lang = _validate_sign_language(item.get("language"))
+                model = self._pipeline._sequence_models.get(lang)
+                if model is None or item.get("model") != model_key(model):
+                    raise ValueError  # taught with another version of the sign model
+                emb = np.asarray(item.get("embeddings"), dtype=np.float32)
+                if emb.ndim != 2 or emb.shape[1] != EMBED_DIM or not 1 <= len(emb) <= SessionSigns.MAX_EXAMPLES:
+                    raise ValueError
+                self._mine.add(lang, clean_label(item.get("label")), emb)
+                loaded += 1
+            except (ValueError, TypeError):
+                skipped += 1
+        return {"type": "personal", "loaded": loaded, "skipped": skipped}
 
     def _payload(self, raw_res: dict[str, Any], include_landmarks: bool) -> dict[str, Any]:
         stats = self.get_stats()
@@ -1473,10 +1554,12 @@ class TranslationSession:
             return None
         probs, emb = model.predict(feats[None])
         prob = probs[0]
-        # This person's own version of a sign they taught Echo comes first.
-        mine = self._pipeline._personal.match(
-            self.language, None if emb is None else emb[0],
-            similarity=_PERSONAL_SIMILARITY + (_PERSONAL_SURE_EXTRA if sure else 0.0),
+        # This person's own version of a sign they taught Echo comes first: taught in this
+        # browser (Teach Echo), then recorded on this server (/teach on a local Echo).
+        need_mine = _PERSONAL_SIMILARITY + (_PERSONAL_SURE_EXTRA if sure else 0.0)
+        vec = None if emb is None else emb[0]
+        mine = self._mine.match(self.language, vec, similarity=need_mine) or self._pipeline._personal.match(
+            self.language, vec, similarity=need_mine,
         )
         if mine is not None:
             top_k = [{"label": mine.label, "confidence": round(mine.similarity, 4), "personal": True}]
