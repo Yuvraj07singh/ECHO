@@ -226,7 +226,7 @@ def register_routes(app: FastAPI) -> None:
         # a stale log from an experiment would misrepresent accuracy.
         training_history = None
         handshape = pipeline.handshape_model_info if pipeline is not None else None
-        serving_trained_model = bool(pipeline is not None and not pipeline.demo_mode)
+        serving_trained_model = bool(pipeline is not None and pipeline.has_frame_classifier)
         hist_path = Path(app.state.config.get("paths", {}).get("log_dir", "logs")) / "training_history.json"
         if (serving_trained_model or handshape) and hist_path.exists():
             try:

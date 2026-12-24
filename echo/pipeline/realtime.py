@@ -676,7 +676,7 @@ class RealtimePipeline:
             "fps": 30.0,
             "latency_ms": 12.0,
             "commit": True,
-            "demo_mode": not self._has_trained_model,
+            "demo_mode": self.demo_mode,
             "simulated": True,
         }
 
@@ -704,7 +704,7 @@ class RealtimePipeline:
             "avg_latency_ms": round(avg_latency, 1),
             "total_frames": frames,
             "prediction_count": preds,
-            "demo_mode": not self._has_trained_model,
+            "demo_mode": self.demo_mode,
             "language": self._default_language,
             "uptime_seconds": round(elapsed, 1),
             "active_sessions": self.active_sessions,
@@ -811,8 +811,13 @@ class RealtimePipeline:
 
     @property
     def demo_mode(self) -> bool:
-        """True when no trained model is loaded (geometric recognizer only)."""
-        return not self._has_trained_model
+        """True when no trained sign model is loaded (geometric recognizer only)."""
+        return not (self._has_trained_model or self._sequence_models)
+
+    @property
+    def has_frame_classifier(self) -> bool:
+        """True when the legacy single-frame classifier (model_path) is loaded."""
+        return self._has_trained_model
 
     @property
     def extractor_backend(self) -> str:
