@@ -14,20 +14,13 @@
     text.textContent = state === 'connected' ? 'Connected' : state === 'connecting' ? 'Connecting' : 'Offline';
   }
 
-  function setTrackingChip(node, mode) {
+  function setTrackingChip(node, mode, delegate) {
     if (!node) return;
-    const labels = {
-      loading: 'Loading hand tracking…',
-      device: 'On-device tracking',
-      server: 'Server tracking',
-    };
-    node.textContent = labels[mode] || '';
-    node.title = mode === 'device'
-      ? 'Your video stays on this device. Only hand positions are sent.'
-      : mode === 'server'
-        ? 'This browser can’t track hands itself, so camera frames are sent to the Echo server.'
-        : '';
-    node.classList.toggle('hidden', !labels[mode]);
+    const { text, title } = E.trackingLabel(mode, delegate);
+    node.textContent = text;
+    node.title = title;
+    node.classList.toggle('hidden', !text);
+    node.classList.toggle('warn', mode === 'failed');
   }
 
   // =======================================================================
@@ -99,7 +92,7 @@
       }),
       showLandmarks: () => settings.showLandmarks,
       onConnection: (state) => setConn(wsDot, wsText, state),
-      onMode: (mode) => setTrackingChip(trackBadge, mode),
+      onMode: (mode, delegate) => setTrackingChip(trackBadge, mode, delegate),
       onTracked: (r) => {
         latestTracked = r;
       },

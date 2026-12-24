@@ -81,11 +81,12 @@
       $('talk-ws-dot').className = `dot ${state}`;
       $('talk-ws-text').textContent = state === 'connected' ? 'Connected' : state === 'connecting' ? 'Connecting' : 'Offline';
     },
-    onMode: (mode) => {
-      const labels = { loading: 'Loading hand tracking…', device: 'On-device tracking', server: 'Server tracking' };
-      trackChip.textContent = labels[mode] || '';
-      trackChip.classList.toggle('hidden', !labels[mode]);
-      trackChip.title = mode === 'device' ? 'Video stays on this device. Only hand positions are sent.' : '';
+    onMode: (mode, delegate) => {
+      const { text, title } = E.trackingLabel(mode, delegate);
+      trackChip.textContent = text;
+      trackChip.classList.toggle('hidden', !text);
+      trackChip.classList.toggle('warn', mode === 'failed');
+      trackChip.title = title;
     },
     onHands: (has, low) => {
       handsChip.textContent = low ? 'Hands too low: move back a little' : has ? 'Hands tracked' : 'No hands';

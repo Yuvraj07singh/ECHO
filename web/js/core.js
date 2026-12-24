@@ -280,6 +280,7 @@
     'jawOpen', 'mouthPucker', 'cheekPuff', 'noseSneerLeft', 'noseSneerRight',
   ];
   let trackerPromise = null;
+  let cpuTrackerPromise = null;
   let prefetched = false;
 
   // Start downloading the tracking models (about 25 MB) as soon as a camera page opens, so they are
@@ -298,9 +299,12 @@
     else setTimeout(go, 500);
   }
 
-  function loadTracker() {
-    if (trackerPromise) return trackerPromise;
-    trackerPromise = (async () => {
+  // forceCPU: some phones' graphics chips start the tracker and then fail on every frame; the
+  // phone's main processor is slower but works.
+  function loadTracker(forceCPU = false) {
+    if (forceCPU && cpuTrackerPromise) return cpuTrackerPromise;
+    if (!forceCPU && trackerPromise) return trackerPromise;
+    const promise = (async () => {
       if (typeof WebAssembly !== 'object') throw new Error('WebAssembly unavailable');
       const mp = await import(`${MP_BASE}/vision_bundle.mjs?v=${MP_VER}`);
       const fileset = {
@@ -318,10 +322,11 @@
         outputFaceBlendshapes: true,
       });
       let landmarker;
-      let delegate = 'GPU';
+      let delegate = forceCPU ? 'CPU' : 'GPU';
       try {
-        landmarker = await mp.HolisticLandmarker.createFromOptions(fileset, options('GPU'));
-      } catch (_) {
+        landmarker = await mp.HolisticLandmarker.createFromOptions(fileset, options(delegate));
+      } catch (err) {
+        if (delegate === 'CPU') throw err;
         delegate = 'CPU';
         landmarker = await mp.HolisticLandmarker.createFromOptions(fileset, options('CPU'));
       }
@@ -478,7 +483,44 @@
         },
       };
     })();
-    return trackerPromise;
+    // A failed start may succeed later (e.g. after a reload of the models): don't keep the failure.
+    promise.catch(() => {
+      if (forceCPU) cpuTrackerPromise = null;
+      else trackerPromise = null;
+    });
+    if (forceCPU) cpuTrackerPromise = promise;
+    else trackerPromise = promise;
+    return promise;
+  }
+
+  /** Words for the tracking badge: which mode, and on phones which chip does the work. */
+  function trackingLabel(mode, delegate) {
+    const text = {
+      loading: 'Loading hand tracking…',
+      device: delegate ? `On-device tracking · ${delegate}` : 'On-device tracking',
+      server: 'Server tracking',
+      failed: 'Hand tracking unavailable',
+    }[mode] || '';
+    const title = mode === 'device'
+      ? 'Your video stays on this device. Only hand positions are sent.'
+      : mode === 'server'
+        ? 'This browser can’t track hands itself, so camera frames are sent to the Echo server.'
+        : mode === 'failed' ? 'This device couldn’t run hand tracking. Try an up-to-date Chrome, Edge or Safari.' : '';
+    return { text, title };
+  }
+
+  let serverTrackingKnown = null;
+  /** Does this server track hands from camera images? (Public servers don't: video stays on the device.) */
+  async function serverTrackingAvailable() {
+    if (serverTrackingKnown === null) {
+      try {
+        const cfg = await (await fetch('/api/config')).json();
+        serverTrackingKnown = cfg.server_tracking !== false;
+      } catch (_) {
+        serverTrackingKnown = true;
+      }
+    }
+    return serverTrackingKnown;
   }
 
   // -----------------------------------------------------------------------
@@ -531,8 +573,22 @@
 
     const setMode = (m) => {
       mode = m;
-      if (o.onMode) o.onMode(m);
+      if (o.onMode) o.onMode(m, tracker ? tracker.delegate : '');
     };
+
+    // On-device tracking failed for good: use the server if it tracks hands, otherwise say so.
+    let cpuTried = false;
+    async function giveUpOnDevice(err) {
+      console.warn('On-device tracking failed.', err);
+      tracker = null;
+      if (await serverTrackingAvailable()) {
+        setMode('server');
+        return;
+      }
+      setMode('failed');
+      const why = err && err.message ? ` (${String(err.message).slice(0, 80)})` : '';
+      showToast(`Hand tracking couldn’t run on this device${why}. Try the latest Chrome, or another phone or computer.`, 'error');
+    }
 
     function open() {
       return ws && ws.readyState === WebSocket.OPEN;
@@ -615,8 +671,17 @@
       } catch (err) {
         trackErrors += 1;
         if (trackErrors > 8) {
-          console.warn('On-device tracking failed; using the server instead.', err);
-          setMode('server');
+          trackErrors = 0;
+          if (tracker && tracker.delegate === 'GPU' && !cpuTried) {
+            // The graphics chip fails on this phone: start again on the main processor.
+            cpuTried = true;
+            console.warn('On-device tracking failed on the GPU; retrying on the CPU.', err);
+            tracker = null;
+            setMode('loading');
+            loadTracker(true).then((t) => { tracker = t; setMode('device'); }).catch(giveUpOnDevice);
+          } else {
+            giveUpOnDevice(err);
+          }
         }
         return;
       }
@@ -679,14 +744,13 @@
     }
 
     async function ensureTracker() {
-      if (tracker || mode === 'server') return;
+      if (tracker || mode === 'server' || mode === 'failed') return;
       setMode('loading');
       try {
         tracker = await loadTracker();
         setMode('device');
       } catch (err) {
-        console.warn('On-device tracking unavailable; using the server.', err);
-        setMode('server');
+        await giveUpOnDevice(err);
       }
     }
 
@@ -928,6 +992,7 @@
     mountPlaceholderHand,
     loadTracker,
     prefetchTracker,
+    trackingLabel,
     createSignStream,
     speech: {
       speak,
