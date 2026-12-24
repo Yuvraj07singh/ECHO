@@ -35,6 +35,9 @@
   const GROUP_WINDOW_MS = 6000; // signs this close together form one message
 
   let stream = null;
+  // Camera check: framing, light and speed, the first time the camera starts.
+  const coachBtn = $('talk-coach-btn');
+  const coach = window.EchoCoach.create({ stage: document.querySelector('.talk-stage'), video });
   let lastMsg = null;           // { role, node, words[], spoken[], at }
   let nowTimer = null;
 
@@ -78,6 +81,7 @@
       };
     },
     showLandmarks: () => settings.showLandmarks,
+    onTracked: (r) => coach.feed(r),
     onConnection: (state) => {
       $('talk-ws-dot').className = `dot ${state}`;
       $('talk-ws-text').textContent = state === 'connected' ? 'Connected' : state === 'connecting' ? 'Connecting' : 'Offline';
@@ -426,6 +430,8 @@
       handsChip.classList.remove('hidden');
       camChip.innerHTML = '<span class="dot live"></span>Live';
       signStream.start();
+      coachBtn.classList.remove('hidden');
+      coach.start();
     } catch (err) {
       const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
       showToast(denied ? 'Camera access was blocked. Allow it in your browser’s site settings.' : 'No camera found.', 'error');
@@ -434,6 +440,8 @@
 
   function stopCamera() {
     signStream.stop();
+    coach.stop();
+    coachBtn.classList.add('hidden');
     if (stream) stream.getTracks().forEach((t) => t.stop());
     stream = null;
     video.srcObject = null;
@@ -445,6 +453,7 @@
   }
 
   $('talk-start-btn').addEventListener('click', startCamera);
+  coachBtn.addEventListener('click', () => coach.start(true));
   const teachOptions = {
     getStream: () => signStream,
     video,

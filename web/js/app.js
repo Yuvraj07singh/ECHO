@@ -62,6 +62,9 @@
     const vocabChips = $('vocab-chips');
 
     let stream = null;
+    // Camera check: framing, light and speed, the first time the camera starts.
+    const coachBtn = $('coach-btn');
+    const coach = window.EchoCoach.create({ stage: document.querySelector('.stage'), video });
     let sentenceWords = [];
     let historyItems = [];
     let lastTranslations = {};
@@ -93,6 +96,7 @@
       onMode: (mode, delegate) => setTrackingChip(trackBadge, mode, delegate),
       onTracked: (r) => {
         latestTracked = r;
+        if (coach) coach.feed(r);
       },
       // What the tracker sees right now (server replies arrive later and only for some frames).
       onHands: (has, low) => {
@@ -330,6 +334,8 @@
         camBtnLabel.textContent = 'Stop camera';
         toggleCamBtn.className = 'btn btn-quiet';
         signStream.start();
+        coachBtn.classList.remove('hidden');
+        coach.start();
       } catch (err) {
         const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
         showToast(
@@ -341,6 +347,8 @@
 
     function stopCamera() {
       signStream.stop();
+      coach.stop();
+      coachBtn.classList.add('hidden');
       if (stream) stream.getTracks().forEach((t) => t.stop());
       stream = null;
       latestTracked = null;
@@ -358,6 +366,7 @@
     }
 
     toggleCamBtn.addEventListener('click', () => (stream ? stopCamera() : startCamera()));
+    coachBtn.addEventListener('click', () => coach.start(true));
     $('placeholder-start-btn').addEventListener('click', startCamera);
     demoSimBtn.addEventListener('click', () => signStream.simulate());
 
