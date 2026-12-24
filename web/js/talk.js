@@ -138,10 +138,17 @@
   function handlePrediction(data) {
     if (data.sentence) finishSentence(data.sentence);
     if (data.retract) retractWord(formatSign(data.retract));
+    if (!data.sign && Array.isArray(data.clip_top_k) && data.clip_top_k.length && Date.now() - lastOfferAt > 5000) {
+      fixBar.offer('', data.clip_top_k.map((i) => i.label));
+    }
     if (!data.sign) return;
     const word = formatSign(data.sign);
     showNow(word);
     if (data.commit !== true) return;
+    if (Array.isArray(data.top_k)) {
+      fixBar.offer(data.sign, data.top_k.map((i) => i.label));
+      lastOfferAt = Date.now();
+    }
 
     const code = translationCode();
     let spoken = word;
@@ -271,11 +278,12 @@
 
   // A hand shape that turned out to be the start of a moving sign.
   function retractWord(word) {
-    if (!lastMsg || lastMsg.role !== 'signer' || lastMsg.done) return;
-    if (lastMsg.words[lastMsg.words.length - 1] !== word) return;
+    if (!lastMsg || lastMsg.role !== 'signer' || lastMsg.done) return false;
+    if (lastMsg.words[lastMsg.words.length - 1] !== word) return false;
     lastMsg.words.pop();
     lastMsg.spoken.pop();
     lastMsg.node.querySelector('.msg-text').textContent = lastMsg.words.join(' ');
+    return true;
   }
 
   function addSpeech(text, how) {
@@ -427,16 +435,26 @@
   }
 
   $('talk-start-btn').addEventListener('click', startCamera);
-  $('talk-teach-btn').addEventListener('click', () =>
-    window.EchoTeach.open({
-      getStream: () => signStream,
-      video,
-      ensureCamera: async () => {
-        if (!stream) await startCamera();
-        return !!stream;
-      },
-    })
-  );
+  const teachOptions = {
+    getStream: () => signStream,
+    video,
+    ensureCamera: async () => {
+      if (!stream) await startCamera();
+      return !!stream;
+    },
+  };
+  $('talk-teach-btn').addEventListener('click', () => window.EchoTeach.open(teachOptions));
+  // "Not right? It was…": fixes the conversation and teaches Echo this person's version.
+  let lastOfferAt = 0;
+  const fixBar = window.EchoTeach.mountFixBar($('talk-fix-bar'), Object.assign({}, teachOptions, {
+    onFixed(label, wrong) {
+      const right = formatSign(label);
+      // Fix the word in the message being written; a finished sentence stays as it was said.
+      if (!wrong || retractWord(formatSign(wrong))) addSignWord(right, right);
+      showNow(right);
+      if (speakToggle.checked) E.speech.speak(right, settings.hearingLang);
+    },
+  }));
   camBtn.addEventListener('click', stopCamera);
   E.mountPlaceholderHand('talk-placeholder-hand', 'hello');
 

@@ -924,6 +924,9 @@ class TranslationSession:
         # Moving signs: the segmenter cuts the stream into single-sign clips.
         self._segmenter = SignSegmenter()
         self._last_clip_top_k: list[dict[str, Any]] = []
+        # Fingerprint of the last sign read (for "Not right? tap the right one").
+        self._last_clip_emb: np.ndarray | None = None
+        self._last_clip_lang = ""
         self._static_blocked = False  # a moving sign just ended: don't re-read the final pose
         # The last piece of a moving sign, kept briefly in case the sign continues.
         self._piece: np.ndarray | None = None
@@ -1297,14 +1300,34 @@ class TranslationSession:
             raise ValueError("teach must be an object")
         action = command.get("action")
         if action == "start":
-            self._teach_label = clean_label(command.get("label"))
+            self._teach_label = self._personal_label(self.language, command.get("label"))
             self._teach_frames = []
             return {"type": "teach", "status": "recording", "label": self._teach_label}
         if action == "cancel":
             self._teach_frames = None
             return {"type": "teach", "status": "cancelled"}
+        if action == "correct":
+            # "That last sign was <label>": learn this person's version of it.
+            label = self._personal_label(self.language, command.get("label"))
+            emb, lang = self._last_clip_emb, self._last_clip_lang
+            model = self._pipeline._sequence_models.get(self.language)
+            if emb is None or lang != self.language or model is None:
+                return {"type": "teach", "status": "no_sign", "label": label}
+            examples = self._mine.add(lang, label, emb[None])
+            wrong = command.get("wrong")
+            with self._lock:
+                words = self._sentence.words
+                if isinstance(wrong, str) and wrong != label and words and words[-1]["sign"] == wrong:
+                    words[-1]["sign"] = label  # fix the sentence being built, too
+                self._last_clip_emb = None  # one correction per sign
+            return {
+                "type": "teach", "status": "done", "corrected": True, "label": label, "language": lang,
+                "known": label in self._known_labels(lang),
+                "model": model_key(model), "examples": examples,
+                "embedding": [round(float(x), 4) for x in emb],
+            }
         if action == "forget":
-            label = clean_label(command.get("label"))
+            label = self._personal_label(self.language, command.get("label"))
             self._mine.remove(self.language, label)
             return {"type": "teach", "status": "forgotten", "label": label}
         if action != "stop":
@@ -1330,9 +1353,25 @@ class TranslationSession:
         examples = self._mine.add(self.language, label, emb)
         return {
             "type": "teach", "status": "done", "label": label, "language": self.language,
+            "known": label in self._known_labels(self.language),
             "model": model_key(model), "examples": examples,
             "embedding": [round(float(x), 4) for x in emb[0]],
         }
+
+    def _known_labels(self, language: str) -> frozenset[str]:
+        model = self._pipeline._sequence_models.get(language)
+        if model is None:
+            return frozenset()
+        known = getattr(model, "_echo_label_set", None)
+        if known is None:
+            known = model._echo_label_set = frozenset(model.labels) - {SPELLING_LABEL}
+        return known
+
+    def _personal_label(self, language: str, value: Any) -> str:
+        """A sign the model knows keeps its own label ("thank_you"); anything else is a new word."""
+        if isinstance(value, str) and value in self._known_labels(language):
+            return value
+        return clean_label(value)
 
     def load_personal(self, items: Any) -> dict[str, Any]:
         """Fingerprints the browser kept from earlier visits: ``[{label, language, model, embeddings}]``."""
@@ -1350,7 +1389,7 @@ class TranslationSession:
                 emb = np.asarray(item.get("embeddings"), dtype=np.float32)
                 if emb.ndim != 2 or emb.shape[1] != EMBED_DIM or not 1 <= len(emb) <= SessionSigns.MAX_EXAMPLES:
                     raise ValueError
-                self._mine.add(lang, clean_label(item.get("label")), emb)
+                self._mine.add(lang, self._personal_label(lang, item.get("label")), emb)
                 loaded += 1
             except (ValueError, TypeError):
                 skipped += 1
@@ -1558,7 +1597,9 @@ class TranslationSession:
         # browser (Teach Echo), then recorded on this server (/teach on a local Echo).
         need_mine = _PERSONAL_SIMILARITY + (_PERSONAL_SURE_EXTRA if sure else 0.0)
         vec = None if emb is None else emb[0]
-        mine = self._mine.match(self.language, vec, similarity=need_mine) or self._pipeline._personal.match(
+        self._last_clip_emb, self._last_clip_lang = vec, self.language
+        known = self._known_labels(self.language)
+        mine = self._mine.match(self.language, vec, similarity=need_mine, known=known) or self._pipeline._personal.match(
             self.language, vec, similarity=need_mine,
         )
         if mine is not None:

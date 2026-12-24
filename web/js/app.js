@@ -109,6 +109,7 @@
       langTag.textContent = v.toUpperCase();
       signStream.sendSettings();
       renderVocab();
+      updateModeBadge();
       resetPrediction();
       showToast(v === 'isl' ? 'Listening for Indian Sign Language' : 'Listening for American Sign Language', 'info');
     });
@@ -116,6 +117,15 @@
     targetLangSelect.value = settings.targetLang;
     autoSpeakToggle.checked = !!settings.autoSpeak;
     E.mountPlaceholderHand('placeholder-hand', 'hello');
+
+    let health = null;
+    function updateModeBadge() {
+      if (!health) return;
+      const n = (health.sign_models || {})[settings.signLanguage];
+      modeBadge.textContent = n
+        ? `${n.toLocaleString('en')} ${settings.signLanguage.toUpperCase()} signs`
+        : health.demo_mode === false ? 'Trained model' : 'Handshapes';
+    }
 
     async function renderVocab() {
       const signs = await E.fetchVocabulary(settings.signLanguage);
@@ -137,7 +147,8 @@
         }
       }
       if (h.collector_enabled === false) $('share-signs-link').classList.add('hidden');
-      modeBadge.textContent = h.demo_mode === false ? 'Trained model' : 'Handshapes';
+      health = h;
+      updateModeBadge();
     });
 
     function resetPrediction() {
@@ -175,6 +186,11 @@
       if (data.retract && sentenceWords.length && sentenceWords[sentenceWords.length - 1] === formatSign(data.retract)) {
         sentenceWords.pop();
         renderSentence();
+      }
+
+      if (!data.sign && Array.isArray(data.clip_top_k) && data.clip_top_k.length && Date.now() - lastOfferAt > 5000) {
+        // A sign Echo wasn't sure enough to say: offer its guesses.
+        fixBar.offer('', data.clip_top_k.map((i) => i.label));
       }
 
       if (!data.sign) {
@@ -219,6 +235,10 @@
       // Only signs the server committed (held steadily, once per hold) join
       // the sentence and are spoken.
       if (data.commit === true) {
+        if (Array.isArray(data.top_k)) {
+          fixBar.offer(data.sign, data.top_k.map((i) => i.label));
+          lastOfferAt = Date.now();
+        }
         sentenceWords.push(sign);
         if (sentenceWords.length > 60) sentenceWords.shift();
         renderSentence();
@@ -322,17 +342,34 @@
 
     // Teach Echo: the visitor's own signs (fingerprints kept in this browser only).
     const renderMySigns = window.EchoTeach.mountList($('my-signs'), () => signStream);
-    $('teach-open-btn').addEventListener('click', () =>
-      window.EchoTeach.open({
-        getStream: () => signStream,
-        video,
-        ensureCamera: async () => {
-          if (!stream) await startCamera();
-          return !!stream;
-        },
-        onChange: renderMySigns,
-      })
-    );
+    const teachOptions = {
+      getStream: () => signStream,
+      video,
+      ensureCamera: async () => {
+        if (!stream) await startCamera();
+        return !!stream;
+      },
+      onChange: renderMySigns,
+    };
+    // "Not right? It was…": a tap fixes the transcript and teaches Echo this person's version.
+    let lastOfferAt = 0;
+    const fixBar = window.EchoTeach.mountFixBar($('fix-bar'), Object.assign({}, teachOptions, {
+      onFixed(label, wrong) {
+        const right = formatSign(label);
+        const last = sentenceWords.length - 1;
+        if (wrong && last >= 0 && sentenceWords[last] === formatSign(wrong)) sentenceWords[last] = right;
+        else if (!wrong) sentenceWords.push(right);
+        renderSentence();
+        if (wrong && historyItems[0] && historyItems[0].sign === formatSign(wrong)) {
+          historyItems[0].sign = right;
+          renderHistory();
+        }
+        predEl.textContent = right;
+        lastSign = right;
+        if (autoSpeakToggle.checked) E.speech.speak(right, 'en', { interrupt: true });
+      },
+    }));
+    $('teach-open-btn').addEventListener('click', () => window.EchoTeach.open(teachOptions));
 
     targetLangSelect.addEventListener('change', () => {
       settings.targetLang = targetLangSelect.value;

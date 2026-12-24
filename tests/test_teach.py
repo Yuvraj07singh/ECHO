@@ -121,3 +121,30 @@ def test_session_signs_limits():
     for bad in ("", "<x>", "a" * 31, "semi;colon"):
         with pytest.raises(ValueError):
             clean_label(bad)
+
+
+@pytest.mark.skipif(not FIXTURE.exists(), reason="needs the recorded ISL clips")
+def test_correcting_a_sign_teaches_this_persons_version():
+    clips = np.load(FIXTURE)
+    aspect = float(clips["aspect"])
+    with _client() as client, client.websocket_connect("/ws/translate", headers=ORIGIN) as ws:
+        ws.send_text(json.dumps({"sign_language": "isl", "video_aspect": aspect}))
+        ws.receive_json()
+        ws.send_text(json.dumps({"teach": {"action": "correct", "label": "loud"}}))
+        assert ws.receive_json()["status"] == "no_sign"  # nothing signed yet
+        said, seq = _play(ws, clips["thin"], 0)
+        assert said == ["thin"], said
+        # "No, that was 'loud'": a word the model knows counts after one correction.
+        ws.send_text(json.dumps({"teach": {"action": "correct", "label": "loud", "wrong": "thin"}}))
+        reply = ws.receive_json()
+        assert reply["status"] == "done" and reply["corrected"] and reply["examples"] == 1, reply
+        assert len(reply["embedding"]) == 256
+        ws.send_text(json.dumps({"teach": {"action": "correct", "label": "loud"}}))
+        assert ws.receive_json()["status"] == "no_sign"  # one correction per sign
+        said, seq = _play(ws, clips["thin"], seq)
+        assert said == ["loud"], said
+        # A brand-new word still needs two takes before it is trusted.
+        ws.send_text(json.dumps({"teach": {"action": "correct", "label": "Zebra-x"}}))
+        assert ws.receive_json()["examples"] == 1
+        said, seq = _play(ws, clips["thin"], seq)
+        assert said == ["loud"], said

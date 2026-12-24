@@ -110,7 +110,7 @@
 
   let personalNames = null;
   function isPersonal(word) {
-    if (!personalNames) personalNames = new Set(loadPersonal().map((i) => i.label));
+    if (!personalNames) personalNames = new Set(loadPersonal().filter((i) => !i.known).map((i) => i.label));
     return personalNames.has(word);
   }
 
@@ -132,6 +132,7 @@
     if (!item || item.model !== reply.model) {
       if (item) items.splice(items.indexOf(item), 1);
       item = { label: reply.label, language: reply.language, model: reply.model, embeddings: [] };
+      if (reply.known) item.known = true; // a sign the model knows, in this person's version
       items.push(item);
     }
     item.embeddings.push(reply.embedding);
@@ -868,6 +869,10 @@
       teachStop() {
         teachFrameCb = null;
         return teachCommand({ action: 'stop' }, 15000);
+      },
+      /** "That last sign was <label>" (it was read as <wrong>, or missed). */
+      correct(label, wrong) {
+        return teachCommand({ action: 'correct', label, wrong: wrong || '' });
       },
       teachCancel() {
         teachFrameCb = null;

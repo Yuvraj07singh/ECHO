@@ -35,6 +35,8 @@ little open ISL data, so Echo puts ISL first.
 - **Fingerspelling:** ASL names spelled letter by letter, and the ISL alphabet.
 - **Teach Echo your own signs:** type a word (your name, your town), sign it three times, and Echo
   recognises it from then on. Only the model's 256-number fingerprint of each take is kept, in your browser.
+- **Learns from corrections:** when Echo reads a sign wrong (or misses it), tap the right word from its
+  guesses. The transcript is fixed and Echo learns your version of that sign, in ASL and ISL, on phone or laptop.
 - **Conversation mode:** the hearing person's speech becomes live captions for the signer.
 - **Sign dictionary:** every sign replayed by a real signer, with a *try it* mode that checks your signing.
 - **Private by design:** hand tracking runs in your browser, and only hand-position numbers reach the server, never video.

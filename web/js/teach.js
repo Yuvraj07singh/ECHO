@@ -296,6 +296,66 @@
   }
 
   /**
+   * The "Not right? It was…" bar under the camera.  offer(wrong, labels) shows the guesses for
+   * the last sign (wrong = what Echo said, or '' when it missed one); a tap teaches Echo this
+   * person's version of that sign.  opts as for open(), plus onFixed(label, wrong).
+   */
+  function mountFixBar(container, opts) {
+    let timer = null;
+    function clear() {
+      clearTimeout(timer);
+      container.classList.add('hidden');
+      container.replaceChildren();
+    }
+    async function fix(label, wrong, buttons) {
+      buttons.forEach((b) => (b.disabled = true));
+      try {
+        const reply = await opts.getStream().correct(label, wrong);
+        if (reply.status === 'done') {
+          E.rememberTaught(reply);
+          clear();
+          showToast(`Thanks. Echo will read your sign as “${formatSign(reply.label)}” from now on.`, 'success');
+          if (opts.onFixed) opts.onFixed(reply.label, wrong);
+          if (opts.onChange) opts.onChange();
+        } else if (reply.status === 'no_sign') {
+          clear();
+          showToast('Sign it once more, then tap the right word.', 'info');
+        } else {
+          throw new Error(reply.detail || 'Couldn’t save that.');
+        }
+      } catch (err) {
+        buttons.forEach((b) => (b.disabled = false));
+        showToast((err && err.message) || 'Couldn’t save that.', 'error');
+      }
+    }
+    function offer(wrong, labels) {
+      const options = [...new Set(labels)].filter((l) => l && l !== wrong && !/^__/.test(l)).slice(0, 3);
+      if (!options.length) return clear();
+      container.replaceChildren();
+      container.append(el('span', 'fix-q', wrong ? `Not “${formatSign(wrong)}”? It was:` : 'Missed a sign? Was it:'));
+      const buttons = [];
+      options.forEach((label) => {
+        const b = el('button', 'fix-chip', formatSign(label));
+        b.type = 'button';
+        b.addEventListener('click', () => fix(label, wrong, buttons));
+        buttons.push(b);
+      });
+      const other = el('button', 'fix-chip fix-other', 'Something else…');
+      other.type = 'button';
+      other.addEventListener('click', () => {
+        clear();
+        open(opts);
+      });
+      buttons.push(other);
+      container.append(...buttons);
+      container.classList.remove('hidden');
+      clearTimeout(timer);
+      timer = setTimeout(clear, 15000);
+    }
+    return { offer, clear };
+  }
+
+  /**
    * open({ getStream, ensureCamera, onChange })
    *   getStream()     the page's sign stream (from Echo.createSignStream)
    *   ensureCamera()  starts the camera if it is off; resolves true when it is on
@@ -306,5 +366,5 @@
     sheet.show(opts);
   }
 
-  window.EchoTeach = { open, mountList };
+  window.EchoTeach = { open, mountList, mountFixBar };
 })();
