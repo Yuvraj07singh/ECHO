@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#f5f5f2" />
   <link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230c0c0d'/%3E%3Ccircle cx='8' cy='12' r='2.6' fill='%23ff5b14'/%3E%3Cpath d='M12 7.5a6 6 0 0 1 0 9M15.5 4.5a10 10 0 0 1 0 15' stroke='white' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/css/styles.css?v=4.8" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=4.9" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -87,6 +87,34 @@
     </section>
 
     <!-- Conversation -->
+    <!-- Why -->
+    <section class="section-tight why" id="why">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <h2 class="headline">Most days, there's<br /><span class="dim">no interpreter in the room.</span></h2>
+          <p class="subhead">At the pharmacy, the bank, a job interview, a hospital desk, a signer and a hearing person
+            are left to point, write and guess. Echo is the interpreter in your pocket for those moments.</p>
+        </div>
+        <div class="specs">
+          <div class="spec-cell reveal">
+            <div class="spec-value">430<small>M</small></div>
+            <div class="spec-label">people live with disabling hearing loss; 700 million by 2050.
+              <cite><a href="https://www.who.int/news-room/fact-sheets/detail/deafness-and-hearing-loss" rel="noopener">WHO</a></cite></div>
+          </div>
+          <div class="spec-cell reveal d1">
+            <div class="spec-value">70<small>M+</small></div>
+            <div class="spec-label">deaf people use more than 300 sign languages, and most tools serve only one of them.
+              <cite>World Federation of the Deaf</cite></div>
+          </div>
+          <div class="spec-cell reveal d2">
+            <div class="spec-value">&lt;300</div>
+            <div class="spec-label">certified Indian Sign Language interpreters, for about 50 lakh deaf people in India.
+              <cite><a href="https://islrtc.nic.in/about-department/about-islrtc/" rel="noopener">ISLRTC</a></cite></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section class="section" id="conversation">
       <div class="wrap split">
         <div class="reveal">
@@ -286,6 +314,48 @@
       </div>
     </section>
 
+    <!-- Learns you -->
+    <section class="section" id="learns">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <h2 class="headline">It learns<br /><span class="dim">the way you sign.</span></h2>
+          <p class="subhead">Everyone signs a little differently. Echo adapts to each person in seconds, and what it
+            learns stays in their own browser.</p>
+        </div>
+        <div class="features">
+          <article class="feature reveal">
+            <span class="feature-tag mono">Teach Echo</span>
+            <h3>Your name, in your sign.</h3>
+            <p>Type a word: your name, your town, your street. Sign it three times. Echo recognises it from then on.</p>
+          </article>
+          <article class="feature reveal d1">
+            <span class="feature-tag mono">Tap to correct</span>
+            <h3>Wrong? One tap fixes it.</h3>
+            <p>Echo shows its next best guesses. Tap the right one: the transcript is fixed and Echo learns your version of that sign.</p>
+          </article>
+          <article class="feature reveal d2">
+            <span class="feature-tag mono">Spell A–Z</span>
+            <h3>Letters as you spell.</h3>
+            <p>Fingerspell a name and watch it appear letter by letter. Lower your hands and Echo says the word.</p>
+          </article>
+          <article class="feature reveal d3">
+            <span class="feature-tag mono">On your phone</span>
+            <h3>An app without the app store.</h3>
+            <p>Add Echo to your home screen. It opens full screen, and a camera check gets your framing and light right first.</p>
+          </article>
+        </div>
+        <div class="honest reveal">
+          <h3>How good is it, honestly?</h3>
+          <ul>
+            <li><b>ASL, 2,930 signs:</b> right on the first guess 70% of the time, in the top five 88% (held-out test clips).</li>
+            <li><b>Fingerspelling:</b> 60% of letters right for signers the model has never seen.</li>
+            <li><b>ISL, 314 signs:</b> 98% on test clips, but far lower for new signers, because open ISL data is scarce. Every correction and every <a href="/contribute">shared sign</a> helps close that gap.</li>
+          </ul>
+          <a href="/about#accuracy" class="honest-more">Full accuracy report</a>
+        </div>
+      </div>
+    </section>
+
     <!-- Specs -->
     <section class="section-tight" style="padding-top:40px;">
       <div class="wrap">
@@ -295,7 +365,7 @@
         <div class="specs">
           <div class="spec-cell reveal">
             <div class="spec-value">1<small>link</small></div>
-            <div class="spec-label">No app, no sign-up. Works in a modern browser on a laptop or phone.</div>
+            <div class="spec-label">No sign-up. Open a link on a laptop or phone, or add it to your home screen.</div>
           </div>
           <div class="spec-cell reveal d1">
             <div class="spec-value">0</div>
@@ -321,7 +391,7 @@
           <a href="/talk" class="btn btn-ink btn-lg">Start a conversation</a>
         </div>
         <p class="footnote reveal">
-          Echo is an experimental student project. It knows about 2,900 ASL signs and 400 ISL signs, and it makes mistakes:
+          Echo is an experimental student project. It knows 2,930 ASL signs and 314 ISL signs, and it makes mistakes:
           <a href="/about#accuracy">see how accurate it is</a>.
           Echo is an assistive communication tool and is not a substitute for a qualified sign language interpreter.
           Translations are provided by an offline phrasebook, Google Translate and MyMemory; live captions use your browser's speech recognition.
@@ -344,7 +414,7 @@
     </div>
   </footer>
 
-  <script src="/static/js/hand.js?v=4.8"></script>
-  <script src="/static/js/site.js?v=4.8"></script>
+  <script src="/static/js/hand.js?v=4.9"></script>
+  <script src="/static/js/site.js?v=4.9"></script>
 </body>
 </html>
