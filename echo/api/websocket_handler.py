@@ -256,7 +256,7 @@ def register_websockets(app: FastAPI) -> None:
         stats["active_connections"] = pipeline.active_sessions
         logger.info("Translation session opened — %d active", pipeline.active_sessions)
 
-        settings_keys = {"sign_language", "target_languages", "confidence_threshold", "video_aspect", "fluent"}
+        settings_keys = {"sign_language", "target_languages", "confidence_threshold", "video_aspect", "fluent", "spell"}
         rewrites: set[asyncio.Task] = set()
         recorder = _SessionRecorder()
         # Messages per second for this connection: a camera sends at most 60.
@@ -358,6 +358,7 @@ def register_websockets(app: FastAPI) -> None:
                             confidence_threshold=message.get("confidence_threshold"),
                             video_aspect=message.get("video_aspect"),
                             fluent=message.get("fluent"),
+                            spell=message.get("spell"),
                         )
                     except ValueError as exc:
                         await ws.send_json(_error("invalid_settings", str(exc)))

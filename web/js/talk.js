@@ -74,6 +74,7 @@
         target_languages: code === 'en' ? [] : [code],
         confidence_threshold: settings.confidenceThreshold,
         fluent: settings.fluent === true,
+        spell: spell ? spell.on : false,
       };
     },
     showLandmarks: () => settings.showLandmarks,
@@ -135,7 +136,16 @@
   // The server decides when a sign counts: held steadily, said once per
   // hold, and again only after the hand drops or relaxes.  Only those
   // committed signs are spoken; everything else is just shown.
+  // Spell mode: the letters show over the camera as they are spelled.
+  const spell = E.spellSwitch($('talk-spell-btn'), () => signStream.sendSettings());
+
   function handlePrediction(data) {
+    if (data.spelling && !data.spelling.final) {
+      const letters = E.spacedLetters(data.spelling.text);
+      if (letters) showNow(`${letters} _`);
+    } else if (data.spelling && !data.spelling.text) {
+      showNow('Didn’t catch that. Spell again');
+    }
     if (data.sentence) finishSentence(data.sentence);
     if (data.retract) retractWord(formatSign(data.retract));
     if (!data.sign && Array.isArray(data.clip_top_k) && data.clip_top_k.length && Date.now() - lastOfferAt > 5000) {

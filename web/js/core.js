@@ -114,6 +114,31 @@
     return personalNames.has(word);
   }
 
+  /**
+   * The "Spell A–Z" switch: while it is on, Echo reads every raise of the hands as fingerspelling.
+   * onChange(on) is called after a press (the page re-sends its settings).
+   */
+  function spellSwitch(button, onChange) {
+    let on = false;
+    const set = (v) => {
+      on = v;
+      button.setAttribute('aria-pressed', String(on));
+      button.classList.toggle('on', on);
+      button.textContent = on ? 'Spelling… tap to stop' : 'Spell A–Z';
+    };
+    button.addEventListener('click', () => {
+      set(!on);
+      if (onChange) onChange(on);
+      showToast(on ? 'Spell mode: fingerspell, then lower your hands to finish the word.' : 'Back to signs.', 'info');
+    });
+    return { get on() { return on; }, set };
+  }
+
+  /** Letters spelled so far, for the big caption: "YUV" → "Y U V". */
+  function spacedLetters(text) {
+    return String(text || '').toUpperCase().replace(/\s+/g, '').split('').join(' ');
+  }
+
   /** Words of a sentence, the first capitalised as given and the rest in lower case (names kept). */
   function sentenceWords(words) {
     return words.map((w, i) => (i === 0 || isPersonal(w) ? w : w.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())));
@@ -1116,6 +1141,8 @@
     rememberTaught,
     isPersonal,
     sentenceWords,
+    spellSwitch,
+    spacedLetters,
     createSignStream,
     speech: {
       speak,
