@@ -1079,7 +1079,7 @@
             : 'No hand-shape model loaded';
         const seqText = Object.entries(s.sequence_models || {}).map(([code, m]) => {
           const live = m.live_right_when_spoke ? `, ${(m.live_right_when_spoke * 100).toFixed(0)}% right when it speaks` : '';
-          return `${code.toUpperCase()} moving signs · ${m.signs} words, ${(m.test_top1 * 100).toFixed(1)}% on ${m.unseen_signers ? 'unseen signers' : 'held-out clips'}${live}`;
+          return `${code.toUpperCase()} moving signs · ${Number(m.signs).toLocaleString("en")} words, ${(m.test_top1 * 100).toFixed(1)}% on ${m.unseen_signers ? 'unseen signers' : 'held-out clips'}${live}`;
         });
         Object.entries(s.spelling_models || {}).forEach(([code, m]) => {
           seqText.push(`${code.toUpperCase()} fingerspelling · ${(m.char_accuracy * 100).toFixed(1)}% of letters right for unseen signers`);
