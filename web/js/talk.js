@@ -253,7 +253,7 @@
     threadEmpty.classList.add('hidden');
     const li = el('li', `msg ${role === 'signer' ? 'from-signer' : 'from-speaker'}`);
     const meta = el('div', 'msg-meta');
-    meta.append(el('span', 'who', role === 'signer' ? 'Signed' : metaText), el('span', '', ` · ${timeLabel(new Date())}`));
+    meta.append(el('span', 'who', metaText || (role === 'signer' ? 'Signed' : '')), el('span', '', ` · ${timeLabel(new Date())}`));
     const text = el('p', 'msg-text');
     li.append(meta, text);
     thread.append(li);
@@ -306,6 +306,75 @@
     lastMsg = { role: 'speaker', node, at: Date.now() };
     scrollToEnd();
   }
+
+  // Quick phrases: one tap says a common line in the hearing person's language.
+  const phrasesBtn = $('talk-phrases-btn');
+  const phrasesBar = $('talk-phrases');
+  window.EchoPhrases.mount(phrasesBar, {
+    lang: translationCode,
+    onSay(text, spoken, how) {
+      const node = newMessage('signer', how);
+      node.querySelector('.msg-text').textContent = text;
+      if (spoken !== text) {
+        const sub = el('p', 'msg-sub', spoken);
+        sub.dir = 'auto';
+        node.append(sub);
+      }
+      lastMsg = { role: 'signer', node, words: [], spoken: [], at: Date.now(), done: true };
+      E.speech.speak(spoken, settings.hearingLang);
+      scrollToEnd();
+    },
+  });
+  phrasesBtn.addEventListener('click', () => {
+    const open = phrasesBar.classList.toggle('hidden') === false;
+    phrasesBtn.setAttribute('aria-expanded', String(open));
+    phrasesBtn.classList.toggle('on', open);
+  });
+
+  // Save a copy: plain text, made in this browser. Nothing goes to a server.
+  function conversationText() {
+    const lines = [`Echo conversation, ${new Date().toLocaleString()}`, ''];
+    for (const li of thread.querySelectorAll('.msg')) {
+      const meta = li.querySelector('.msg-meta');
+      const who = (meta.querySelector('.who') || {}).textContent || '';
+      const lang = (meta.querySelector('.tag-lang') || {}).textContent;
+      const time = meta.textContent.split('·').pop().trim();
+      lines.push(`[${time}] ${who}${lang ? ` (${lang})` : ''}: ${li.querySelector('.msg-text').textContent}`);
+      const sub = li.querySelector('.msg-sub');
+      if (sub && sub.textContent) lines.push(`        said aloud: ${sub.textContent}`);
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  $('save-convo-btn').addEventListener('click', async () => {
+    if (!thread.querySelector('.msg')) {
+      showToast('Nothing to save yet.');
+      return;
+    }
+    const text = conversationText();
+    const d = new Date();
+    const pad = (v) => String(v).padStart(2, '0');
+    const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+    const name = `echo-conversation-${stamp}.txt`;
+    const file = typeof File === 'function' ? new File([text], name, { type: 'text/plain' }) : null;
+    if (file && navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia('(pointer: coarse)').matches) {
+      try {
+        await navigator.share({ files: [file], title: 'Echo conversation' });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    const a = el('a');
+    a.href = url;
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('Saved a copy to your downloads.');
+  });
 
   $('clear-convo-btn').addEventListener('click', () => {
     thread.replaceChildren();

@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#050506" />
   <link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230c0c0d'/%3E%3Ccircle cx='8' cy='12' r='2.6' fill='%23ff5b14'/%3E%3Cpath d='M12 7.5a6 6 0 0 1 0 9M15.5 4.5a10 10 0 0 1 0 15' stroke='white' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/css/styles.css?v=4.9" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=5.0" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -99,12 +99,14 @@
       </div>
 
       <div id="talk-fix-bar" class="fix-bar hidden" aria-live="polite"></div>
+      <div id="talk-phrases" class="fix-bar phrase-bar hidden" aria-label="Quick phrases"></div>
 
       <div class="dock">
         <div class="group">
           <button id="talk-cam-btn" class="btn btn-quiet hidden">Stop camera</button>
           <button id="talk-coach-btn" class="btn btn-quiet hidden" type="button" title="Check framing, light and tracking">Camera check</button>
           <button id="talk-spell-btn" class="btn btn-quiet spell-btn" type="button" aria-pressed="false" title="Fingerspell a name or word: letters appear as you spell, the word is said when you lower your hands">Spell A–Z</button>
+          <button id="talk-phrases-btn" class="btn btn-quiet" type="button" aria-expanded="false" aria-controls="talk-phrases" title="Say a common phrase with one tap, or type something for Echo to say">Phrases</button>
           <button id="talk-teach-btn" class="btn btn-quiet" type="button" title="Teach Echo a sign of your own, like your name">Teach a sign</button>
         </div>
         <div class="group">
@@ -156,6 +158,9 @@
           <button id="text-size-btn" class="icon-btn" aria-label="Caption size" title="Caption size">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18l4.5-12L12 18M4.6 14h5.8M14 18l3-8 3 8M15 15.5h4"/></svg>
           </button>
+          <button id="save-convo-btn" class="icon-btn" aria-label="Save conversation" title="Save a copy of this conversation">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></svg>
+          </button>
           <button id="clear-convo-btn" class="icon-btn" aria-label="Clear conversation" title="Clear">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 12h9l1-12"/></svg>
           </button>
@@ -199,10 +204,11 @@
     </section>
   </main>
 
-  <script src="/static/js/hand.js?v=4.9"></script>
-  <script src="/static/js/core.js?v=4.9"></script>
-  <script src="/static/js/coach.js?v=4.9"></script>
-  <script src="/static/js/teach.js?v=4.9"></script>
-  <script src="/static/js/talk.js?v=4.9"></script>
+  <script src="/static/js/hand.js?v=5.0"></script>
+  <script src="/static/js/core.js?v=5.0"></script>
+  <script src="/static/js/coach.js?v=5.0"></script>
+  <script src="/static/js/teach.js?v=5.0"></script>
+  <script src="/static/js/phrases.js?v=5.0"></script>
+  <script src="/static/js/talk.js?v=5.0"></script>
 </body>
 </html>
