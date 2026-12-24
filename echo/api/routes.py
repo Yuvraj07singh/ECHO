@@ -22,6 +22,7 @@ import numpy as np
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import (
+    FileResponse,
     HTMLResponse,
     JSONResponse,
     RedirectResponse,
@@ -107,6 +108,20 @@ def register_routes(app: FastAPI) -> None:
     @app.get("/signs", response_class=HTMLResponse)
     async def signs_page(request: Request):
         return app.state.templates.TemplateResponse(request, "signs.html")
+
+    # Installable app (web/manifest.webmanifest, web/sw.js): both must live at the site root.
+    web_dir = Path(__file__).resolve().parents[2] / "web"
+
+    @app.get("/manifest.webmanifest", include_in_schema=False)
+    async def web_manifest():
+        return FileResponse(web_dir / "manifest.webmanifest", media_type="application/manifest+json",
+                            headers={"Cache-Control": "public, max-age=3600"})
+
+    @app.get("/sw.js", include_in_schema=False)
+    async def service_worker():
+        # Never cached: a new release must reach installed apps straight away.
+        return FileResponse(web_dir / "sw.js", media_type="text/javascript",
+                            headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
 
     # Old URLs
     @app.get("/teach", include_in_schema=False)

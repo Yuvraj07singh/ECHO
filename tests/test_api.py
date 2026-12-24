@@ -252,3 +252,20 @@ def test_tts_is_rate_limited_per_visitor():
     with _client(tts_per_minute=2) as client:
         codes = [client.post("/api/tts", json={"text": ""}).status_code for _ in range(3)]
         assert codes[:2] == [400, 400] and codes[2] == 429
+
+
+def test_installable_app_files_are_served():
+    from fastapi.testclient import TestClient
+    from echo.api.app import create_app
+
+    with TestClient(create_app("config.yaml")) as client:
+        m = client.get("/manifest.webmanifest")
+        assert m.status_code == 200 and m.headers["content-type"].startswith("application/manifest+json")
+        data = m.json()
+        assert data["display"] == "standalone" and any(i.get("purpose") == "maskable" for i in data["icons"])
+        for icon in data["icons"]:
+            assert client.get(icon["src"]).status_code == 200
+        sw = client.get("/sw.js")
+        assert sw.status_code == 200 and sw.headers["cache-control"] == "no-cache"
+        assert client.get("/static/offline.html").status_code == 200
+        assert 'rel="manifest"' in client.get("/talk").text
