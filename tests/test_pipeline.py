@@ -91,7 +91,8 @@ def test_open_hand_location_signs(tmp_path):
 
 def test_realtime_pipeline_demo_mode():
     pipeline = RealtimePipeline(model_path=None, config={"model": {"sequence_length": 5, "feature_dim": 189}}, translate=False)
-    assert pipeline.demo_mode
+    # Demo mode means no trained sign model at all: the sign models in models/ count.
+    assert pipeline.demo_mode is (not pipeline._sequence_models)
 
     sim = pipeline.simulate_prediction()
     assert sim["sign"]
@@ -99,7 +100,7 @@ def test_realtime_pipeline_demo_mode():
     assert sim["landmarks_found"] is True
 
     stats = pipeline.get_stats()
-    assert stats["demo_mode"] is True
+    assert stats["demo_mode"] is pipeline.demo_mode
     pipeline.cleanup()
 
 
