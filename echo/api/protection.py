@@ -2,9 +2,12 @@
 echo.api.protection — abuse protection for a public Echo server
 =================================================================
 
-* :func:`client_ip` — who is calling.  Behind a proxy (Cloud Run, Render) the
-  real address is the entry the proxy appended to ``X-Forwarded-For``; the
+* :func:`client_ip` — who is calling.  Behind a proxy the real address is the
+  entry the proxy appended to ``X-Forwarded-For`` (Cloud Run: the last one); the
   entries before it are whatever the caller typed, so they are never trusted.
+  Render sits behind Cloudflare and then its own proxies, whose addresses
+  change from request to request, so there the address comes from
+  ``CF-Connecting-IP``, which Cloudflare sets and refuses to let a caller forge.
   IPv6 addresses are grouped by /64, the block one home connection gets.
 * :class:`TokenBucket` — "N per minute, with a burst of B", keyed by caller,
   in bounded memory (old callers are forgotten first).
@@ -50,12 +53,19 @@ def _group(address: str) -> str:
     return str(ip)
 
 
-def client_ip(scope: Scope, proxy_hops: int = 0) -> str:
+def client_ip(scope: Scope, proxy_hops: int = 0, header: str = "") -> str:
     """The caller's address, for rate limits.
 
+    *header*: a header the host's edge sets to the caller's address and callers
+    can't forge (``cf-connecting-ip`` on Render).  Used when present.
     *proxy_hops* is how many trusted proxies sit in front of the server, each
     appending one address to ``X-Forwarded-For``.  0 = no proxy: use the TCP peer.
     """
+    if header:
+        wanted = header.lower().encode("latin-1")
+        for name, value in scope.get("headers") or []:
+            if name == wanted:
+                return _group(value.decode("latin-1"))
     if proxy_hops > 0:
         forwarded = b""
         for name, value in scope.get("headers") or []:
@@ -186,9 +196,10 @@ class Guard:
     """Per-caller request rates and a body-size limit, for every HTTP request."""
 
     def __init__(self, app: Callable, *, proxy_hops: int, per_minute: int, static_per_minute: int,
-                 heavy_per_minute: int, max_body_bytes: int) -> None:
+                 heavy_per_minute: int, max_body_bytes: int, ip_header: str = "") -> None:
         self.app = app
         self.proxy_hops = proxy_hops
+        self.ip_header = ip_header
         self.max_body = max_body_bytes
         self.pages = TokenBucket(per_minute, max(10, per_minute // 2))
         self.static = TokenBucket(static_per_minute, max(40, static_per_minute // 2))
@@ -209,7 +220,7 @@ class Guard:
             return
         path = scope.get("path", "")
         bucket = self._bucket(path)
-        key = client_ip(scope, self.proxy_hops)
+        key = client_ip(scope, self.proxy_hops, self.ip_header)
         if bucket is not None and not bucket.allow(key):
             wait = bucket.retry_after(key)
             await _reply(send, 429, {"error": "too many requests, slow down"}, path,

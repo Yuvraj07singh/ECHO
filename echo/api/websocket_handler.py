@@ -69,9 +69,9 @@ def origin_allowed(ws: WebSocket, allowed: list[str]) -> bool:
     return urlsplit(origin).netloc.lower() == host.lower()
 
 
-def client_key(ws: WebSocket, proxy_hops: int = 0) -> str:
+def client_key(ws: WebSocket, proxy_hops: int = 0, header: str = "") -> str:
     """Who is calling (see echo.api.protection.client_ip): the key for per-visitor limits."""
-    return client_ip(ws.scope, proxy_hops)
+    return client_ip(ws.scope, proxy_hops, header)
 
 
 def _quality_checker(pipeline: Any, language: str, label: str, sentence: bool = False):
@@ -189,6 +189,7 @@ def register_websockets(app: FastAPI) -> None:
     simulation_enabled = bool(api_cfg["enable_simulation"])
     public = bool(api_cfg.get("public"))
     proxy_hops = int(api_cfg.get("proxy_hops", 0))
+    ip_header = str(api_cfg.get("client_ip_header") or "")
     frames_per_second = int(api_cfg.get("frames_per_second", 0))
     connects = TokenBucket(int(api_cfg.get("ws_connects_per_minute", 0)),
                            max(1, int(api_cfg.get("ws_connects_per_minute", 0)) // 2))
@@ -215,7 +216,7 @@ def register_websockets(app: FastAPI) -> None:
 
         await ws.accept()
         stats = _stats()
-        who = client_key(ws, proxy_hops)
+        who = client_key(ws, proxy_hops, ip_header)
         if not connects.allow(who):
             await ws.send_json(_error("too_many_connections"))
             await _safe_close(ws, _CLOSE_TRY_AGAIN, "too many connections")
@@ -545,7 +546,7 @@ def register_websockets(app: FastAPI) -> None:
                         # Public servers only keep recordings people agreed to share.
                         await ws.send_json(_error("consent_required"))
                         continue
-                    if not limiter.allow(client_key(ws, proxy_hops)):
+                    if not limiter.allow(client_key(ws, proxy_hops, ip_header)):
                         await ws.send_json(_error("rate_limited", "Too many recordings — try again later."))
                         continue
                     to_review = review_required and shared

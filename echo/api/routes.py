@@ -324,7 +324,8 @@ def register_routes(app: FastAPI) -> None:
     @app.post("/api/tts")
     async def synthesize_speech(request: Request):
         limiter = getattr(app.state, "tts_limiter", None)
-        who = client_ip(request.scope, int(app.state.config["api"].get("proxy_hops", 0)))
+        api = app.state.config["api"]
+        who = client_ip(request.scope, int(api.get("proxy_hops", 0)), str(api.get("client_ip_header") or ""))
         # Per visitor, and for everyone together: speech comes from a free Google service.
         if (limiter is not None and not limiter.allow(who)) or not tts_all.allow("all"):
             return JSONResponse({"error": "too many requests, try again in a minute"}, status_code=429)

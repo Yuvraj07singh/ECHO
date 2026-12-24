@@ -33,6 +33,24 @@ def test_client_ip_trusts_only_the_proxy_entry():
     assert client_ip(_scope(peer="not-an-ip")) == "invalid"
 
 
+def test_client_ip_from_edge_header_on_render():
+    # Render: Cloudflare sets CF-Connecting-IP; X-Forwarded-For ends with changing proxy addresses.
+    scope = _scope(forwarded="6.6.6.6, 203.0.113.9, 172.70.1.2, 10.0.5.7")
+    scope["headers"].append((b"cf-connecting-ip", b"203.0.113.9"))
+    assert client_ip(scope, proxy_hops=1, header="CF-Connecting-IP") == "203.0.113.9"
+    # Header missing (not behind Cloudflare): fall back to X-Forwarded-For.
+    assert client_ip(_scope(forwarded="203.0.113.9"), proxy_hops=1, header="cf-connecting-ip") == "203.0.113.9"
+
+
+def test_public_rate_limit_behind_render():
+    with _public(http_per_minute=10, client_ip_header="cf-connecting-ip") as client:
+        def get(proxy):  # same visitor, a different Render proxy each time
+            return client.get("/api/languages", headers={
+                "cf-connecting-ip": "203.0.113.9", "x-forwarded-for": f"203.0.113.9, 172.70.0.{proxy}, 10.0.0.{proxy}"})
+        assert 429 in [get(i).status_code for i in range(15)]
+        assert client.get("/api/languages", headers={"cf-connecting-ip": "198.51.100.7"}).status_code == 200
+
+
 def test_token_bucket_limits_bursts_and_bounds_memory():
     bucket = TokenBucket(per_minute=60, burst=5, max_keys=100)
     assert all(bucket.allow("a") for _ in range(5))

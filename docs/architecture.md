@@ -98,8 +98,9 @@ Safety limits (always on):
   hash), plus `X-Frame-Options`, `nosniff`, and the cross-origin opener and resource policies.
 
 Abuse protection on a public server (`ECHO_PUBLIC=1`, `protection.py`, `PUBLIC_LIMITS` in `app.py`):
-- the visitor's address is the one the host's proxy appended to `X-Forwarded-For`
-  (`ECHO_PROXY_HOPS=1`), so a forged header doesn't give a fresh allowance; IPv6 counts per /64;
+- the visitor's address is one a caller can't forge: on Render `CF-Connecting-IP`
+  (`ECHO_CLIENT_IP_HEADER`; Cloudflare refuses requests that try to set it), elsewhere the entry the
+  host's proxy appended to `X-Forwarded-For` (`ECHO_PROXY_HOPS=1`); IPv6 counts per /64;
 - per visitor: 120 page/API requests and 600 static files a minute, 6 dataset downloads a minute,
   20 live-session connections a minute, 2 live sessions at once, 70 messages a second per
   session (a camera sends at most 60), 60 live minutes a day;

@@ -70,7 +70,8 @@ TARGETS = {
     "render": {
         "out": "render",
         "header": "# Echo on Render (free web service, Docker)",
-        "env": {"ECHO_HOSTING": "Render", "ECHO_MAX_SESSIONS": "4"},
+        # Render: Cloudflare, then Render's proxies (changing addresses): trust only CF-Connecting-IP.
+        "env": {"ECHO_HOSTING": "Render", "ECHO_MAX_SESSIONS": "4", "ECHO_CLIENT_IP_HEADER": "cf-connecting-ip"},
         "port": "${PORT:-10000}",
     },
     # Hugging Face Docker Space (cpu-basic now needs a PRO subscription); runs as uid 1000 on port 7860.
