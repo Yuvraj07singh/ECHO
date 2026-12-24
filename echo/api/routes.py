@@ -186,6 +186,20 @@ def register_routes(app: FastAPI) -> None:
     # ------------------------------------------------------------------ #
     # Info
     # ------------------------------------------------------------------ #
+    # TEMPORARY diagnostic (remove after checking the visitor key on Render):
+    # shows a caller only their own request's forwarding headers.
+    @app.get("/api/diag-visitor", include_in_schema=False)
+    async def diag_visitor(request: Request):
+        api_cfg = app.state.config["api"]
+        wanted = {"cf-connecting-ip", "true-client-ip", "x-forwarded-for", "x-real-ip", "cf-ray", "x-forwarded-proto"}
+        return {
+            "key": client_ip(request.scope, int(api_cfg.get("proxy_hops", 0)), str(api_cfg.get("client_ip_header") or "")),
+            "header_setting": api_cfg.get("client_ip_header"),
+            "proxy_hops": api_cfg.get("proxy_hops"),
+            "headers": {k: v for k, v in request.headers.items() if k.lower() in wanted},
+            "peer": request.client.host if request.client else None,
+        }
+
     @app.get("/api/config")
     async def get_config():
         cfg: dict[str, Any] = getattr(app.state, "config", {})
