@@ -54,6 +54,7 @@
   /* Signal */
   --signal: #ff5b14;
   --signal-ink: #c43d00;          /* accessible on paper */
+  --signal-deep: #d04409;         /* behind white text: 4.65:1 */
   --signal-soft: rgba(255, 91, 20, 0.12);
   --signal-track: #3a1a0c;        /* meter track: dark step of the same ramp */
   --live: #30d158;
@@ -135,7 +136,7 @@ button {
 }
 
 ::selection {
-  background: var(--signal);
+  background: var(--signal-deep);
   color: #fff;
 }
 
@@ -229,12 +230,12 @@ button {
 }
 
 .btn-signal {
-  background: var(--signal);
+  background: var(--signal-deep);
   color: #fff;
 }
 
 .btn-signal:hover {
-  background: #ff6d2e;
+  background: #bb3d07;
   box-shadow: 0 8px 30px -8px rgba(255, 91, 20, 0.6);
 }
 
@@ -1068,7 +1069,7 @@ button {
 }
 
 .honest a {
-  color: var(--signal-ink);
+  color: #b33700;
 }
 
 .honest-more {
@@ -2025,7 +2026,7 @@ input[type="range"]::-moz-range-thumb {
 
 .fix-chip:hover,
 .fix-chip:focus-visible {
-  background: var(--signal);
+  background: var(--signal-deep);
   color: #fff;
 }
 
@@ -2178,7 +2179,7 @@ input[type="range"]::-moz-range-thumb {
 /* Spell A–Z switch */
 .spell-btn.on,
 #talk-phrases-btn.on {
-  background: var(--signal);
+  background: var(--signal-deep);
   color: #fff;
   box-shadow: none;
 }
@@ -3267,7 +3268,7 @@ details.table-view td:first-child {
   height: 52px;
   padding: 0 22px 0 18px;
   border-radius: 999px;
-  background: var(--signal);
+  background: var(--signal-deep);
   color: #fff;
   font-size: 15px;
   font-weight: 600;
@@ -3894,7 +3895,7 @@ details.table-view td:first-child {
 }
 
 .player-verdict.win {
-  background: var(--signal);
+  background: var(--signal-deep);
   color: #fff;
   font-weight: 600;
   animation: verdict-pop 0.45s cubic-bezier(0.2, 1.4, 0.4, 1);
