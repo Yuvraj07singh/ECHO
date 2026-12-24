@@ -27,6 +27,7 @@ mistake with one tap, and runs on a phone.
 | 1:00 | Click **Teach a sign**, type your name, sign it 3 times. Then sign it in conversation. | "No dictionary has your name in it. Echo learns it in three takes, and what it learns stays in this browser." |
 | 1:20 | If a word comes out wrong, tap the right guess in the bar that appears. (If nothing goes wrong, skip this row; it is a good answer to "what if it's wrong?") | "When it gets something wrong, one tap fixes the transcript, and Echo learns this person's version of that sign." |
 | 1:35 | Turn on **Spell A–Z** and fingerspell a short word slowly. Lower your hands. | "For names and places, fingerspell. Letters appear as you go, and when you drop your hands it says the word." |
+| 1:45 | Tap **Phrases**, then **I'm deaf**. Switch the hearing language to Hindi and tap it again. | "If a sign isn't read, the conversation doesn't stop. One tap says a common line in the hearing person's own language, and the download button saves a copy of the whole conversation." |
 | 1:50 | Pick up the phone and open Echo from the home-screen icon. Sign **hello**. | "The same thing on a phone. It works on any laptop or phone with a camera." |
 | 2:00 | Show the "How good is it, honestly?" box. | "We publish our accuracy: 70% right first time on 2,930 ASL signs. ISL is weaker because open ISL data is scarce, so every correction and every shared sign makes Echo better. That data flywheel is what funding speeds up." |
 

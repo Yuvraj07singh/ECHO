@@ -40,6 +40,9 @@ little open ISL data, so Echo puts ISL first.
 - **Learns from corrections:** when Echo reads a sign wrong (or misses it), tap the right word from its
   guesses. The transcript is fixed and Echo learns your version of that sign, in ASL and ISL, on phone or laptop.
 - **Conversation mode:** the hearing person's speech becomes live captions for the signer.
+- **Quick phrases:** one tap says "I am deaf", "Please write it down", "Say again" and more in the hearing
+  person's language (built in for 12 languages, works offline), or type anything for Echo to say. Save a copy of
+  the conversation as a text file; it is made in the browser and never sent anywhere.
 - **Sign dictionary:** every sign replayed by a real signer, with a *try it* mode that checks your signing.
 - **Private by design:** hand tracking runs in your browser, and only hand-position numbers reach the server, never video.
 
