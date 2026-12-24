@@ -18,15 +18,16 @@
     return String(value || '').trim().replace(/\s+/g, ' ').slice(0, 30);
   }
 
-  // Wait for hand tracking in the browser to be ready (teaching needs it).
-  async function waitForDevice(stream, ms = 12000) {
+  // Wait until hand tracking in the browser is running and frames are coming through
+  // (the first frames after the camera starts can take a few seconds on a phone).
+  async function waitForDevice(stream, ms = 20000) {
     const end = Date.now() + ms;
     while (Date.now() < end) {
-      if (stream.mode === 'device') return true;
       if (stream.mode === 'failed' || stream.mode === 'server') return false;
+      if (stream.mode === 'device' && stream.lastTracked && performance.now() - stream.lastTracked < 700) return true;
       await sleep(150);
     }
-    return stream.mode === 'device';
+    return false;
   }
 
   /** List of taught signs with a remove button each.  Returns a render() function. */
@@ -190,7 +191,7 @@
         if (!(await waitForDevice(stream))) {
           throw new Error('Teaching needs hand tracking in the browser, which isn’t running here. Try the latest Chrome.');
         }
-        if (!wasOn) await sleep(1500); // hand tracking warms up on its first frames
+        if (!wasOn) await sleep(800); // let the first tracked frames settle
         for (const n of ['3', '2', '1']) {
           if (state.cancelled) return;
           setStage(n, `Get ready to sign “${formatSign(label)}”.`, 'count');

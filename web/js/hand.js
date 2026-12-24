@@ -111,6 +111,8 @@
       { cx: 500, cy: 800, scale: 900, color: '#ff5b14', joint: '#ffffff', stroke: 5, r: 7, brackets: false, sway: 1, glow: true },
       opts
     );
+    // A blur filter redrawn every frame is costly on phones: no glow there.
+    if (window.matchMedia('(pointer: coarse)').matches) o.glow = false;
     const uid = Math.random().toString(36).slice(2, 8);
     const defs = el('defs', {}, svg);
     if (o.glow) {
@@ -152,10 +154,34 @@
     let alive = true;
     const jitterSeed = Array.from({ length: 21 }, () => Math.random() * 1000);
 
+    // Draw only while the hand is on screen (and the tab is open); on phones, at most 30 times a
+    // second.  An off-screen hand used to keep redrawing every frame and made scrolling stutter.
+    let onScreen = true;
+    let lastDraw = 0;
+    const minGap = window.matchMedia('(pointer: coarse)').matches ? 32 : 0;
+    const wake = () => {
+      if (alive && onScreen && !document.hidden && !raf) raf = requestAnimationFrame(frame);
+    };
+    let io = null;
+    if ('IntersectionObserver' in window) {
+      io = new IntersectionObserver((entries) => {
+        onScreen = entries.some((e) => e.isIntersecting);
+        wake();
+      });
+      io.observe(svg);
+    }
+    document.addEventListener('visibilitychange', wake);
+
     function frame() {
-      if (!alive) return;
+      raf = 0;
+      if (!alive || !onScreen || document.hidden) return;
       // One clock for everything: rAF timestamps and performance.now() can differ.
       const now = performance.now();
+      if (now - lastDraw < minGap) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      lastDraw = now;
       const k = Math.max(0, Math.min(1, (now - t0) / dur));
       const pose = mix(from, to, ease(k));
       const pts = solve(pose);
@@ -210,10 +236,14 @@
         to = Object.assign({}, POSES[name] || POSES.rest);
         t0 = now;
         dur = reduceMotion ? 1 : ms;
+        wake();
       },
       destroy() {
         alive = false;
         cancelAnimationFrame(raf);
+        raf = 0;
+        if (io) io.disconnect();
+        document.removeEventListener('visibilitychange', wake);
       },
     };
   }
