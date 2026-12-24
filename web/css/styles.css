@@ -977,6 +977,123 @@ button {
   max-width: 230px;
 }
 
+/* Why Echo: three sourced numbers */
+.why .specs {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.why .spec-label {
+  max-width: 300px;
+}
+
+.spec-label cite {
+  display: block;
+  margin-top: 8px;
+  font-style: normal;
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  opacity: 0.8;
+}
+
+.spec-label cite a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* It learns you */
+.features {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-top: 64px;
+}
+
+.feature {
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  padding: 28px 26px 30px;
+}
+
+.feature-tag {
+  display: inline-block;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--signal-soft);
+  color: var(--signal-ink);
+  margin-bottom: 18px;
+}
+
+.feature h3 {
+  margin: 0 0 10px;
+  font-size: 21px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+
+.feature p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.honest {
+  margin-top: 28px;
+  padding: 28px 30px;
+  border-radius: var(--r-lg);
+  background: var(--paper-2);
+}
+
+.honest h3 {
+  margin: 0 0 12px;
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.honest ul {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.honest a {
+  color: var(--signal-ink);
+}
+
+.honest-more {
+  display: inline-block;
+  margin-top: 14px;
+  font-weight: 600;
+}
+
+@media (max-width: 1100px) {
+  .features {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 700px) {
+  .why .specs,
+  .features {
+    grid-template-columns: 1fr;
+  }
+
+  .honest {
+    padding: 22px 20px;
+  }
+}
+
 /* Final CTA */
 .finale {
   text-align: center;
@@ -1013,7 +1130,8 @@ button {
 
 .site-footer nav {
   display: flex;
-  gap: 24px;
+  flex-wrap: wrap;
+  gap: 10px 24px;
 }
 
 .site-footer a:hover {
