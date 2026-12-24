@@ -15,6 +15,7 @@
 </p>
 
 <p align="center"><b>Live demo:</b> <a href="https://echo-sign.onrender.com">echo-sign.onrender.com</a> <i>(free server: the first visit after a quiet spell takes about a minute to wake up)</i></p>
+<p align="center"><a href="docs/demo-script.md">Two-minute demo script</a></p>
 
 ---
 
