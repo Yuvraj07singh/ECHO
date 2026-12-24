@@ -7,7 +7,9 @@
   const E = window.Echo;
   const { el, formatSign, showToast } = E;
   const TAKES = 3;
-  const RECORD_MS = 3000;
+  const MAX_MS = 6000; // longest take
+  const MIN_MS = 1200; // shortest take
+  const HANDS_DOWN_MS = 700; // hands gone this long after signing = the sign is over
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   let sheet = null;
@@ -193,17 +195,25 @@
           await sleep(650);
         }
         if (state.cancelled) return;
+        // The take ends when the hands come down after signing (or after MAX_MS).
         let seen = 0;
+        let lastSeen = 0;
         const started = await stream.teachStart(label, (p) => {
-          if (p.landmarks_found) seen += 1;
+          if (p.landmarks_found) {
+            seen += 1;
+            lastSeen = performance.now();
+          }
           setHands(p.landmarks_found);
         });
         if (started.status !== 'recording') throw new Error(started.detail || 'Echo couldn’t start recording.');
         setStage('Sign now', `Sign “${formatSign(label)}” once, then lower your hands.`, 'rec');
         const t0 = performance.now();
-        while (performance.now() - t0 < RECORD_MS) {
+        for (;;) {
           if (state.cancelled) return;
-          fill.style.width = `${Math.min(100, ((performance.now() - t0) / RECORD_MS) * 100)}%`;
+          const now = performance.now();
+          const t = now - t0;
+          if (t >= MAX_MS || (seen >= 2 && t >= MIN_MS && now - lastSeen >= HANDS_DOWN_MS)) break;
+          fill.style.width = `${Math.min(100, (t / MAX_MS) * 100)}%`;
           await sleep(50);
         }
         fill.style.width = '100%';
@@ -224,7 +234,7 @@
           }
           changed();
         } else if (reply.status === 'no_sign') {
-          setStage('Try again', seen < 5
+          setStage('Try again', seen < 2
             ? 'Echo couldn’t see your hands. Step back so both hands are in the picture.'
             : 'Echo didn’t catch a clear sign. Start with your hands down, sign once, then lower them.', 'warn');
         } else if (reply.status === 'unavailable') {
