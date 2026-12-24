@@ -21,7 +21,9 @@ Environment overrides (take precedence over ``config.yaml``)::
     ECHO_ADMIN_TOKEN          secret that unlocks the /review page
     ECHO_DATA_DIR             where recordings are stored (mount a volume here)
     ECHO_PUBLIC               "1" on a public server: abuse limits on (PUBLIC_LIMITS), no API docs
-    ECHO_PROXY_HOPS           trusted proxies in front (1 on Cloud Run / Render)
+    ECHO_PROXY_HOPS           trusted proxies in front (1 on Cloud Run)
+    ECHO_CLIENT_IP_HEADER     header holding the visitor's address that callers can't forge
+                              (cf-connecting-ip on Render, which sits behind Cloudflare)
     ECHO_HTTP_PER_MINUTE      page + API requests per visitor per minute
     ECHO_SESSIONS_PER_IP      live sessions open at once per visitor
     ECHO_DAILY_MINUTES_PER_IP live-session minutes per visitor per day
@@ -82,6 +84,7 @@ API_DEFAULTS: dict[str, Any] = {
     # --- abuse protection (echo.api.protection); 0 = off.  ECHO_PUBLIC=1 turns on PUBLIC_LIMITS. ---
     "public": False,
     "proxy_hops": 0,  # trusted proxies in front, each appending one X-Forwarded-For entry
+    "client_ip_header": "",  # or a header the host's edge sets and callers can't forge (Render: cf-connecting-ip)
     "http_per_minute": 0,  # pages + API calls per visitor
     "static_per_minute": 0,  # script / style / model files per visitor
     "heavy_per_minute": 0,  # dataset downloads per visitor
@@ -147,6 +150,8 @@ def build_config(
     for name, key in _INT_ENV.items():
         if name in env:
             api[key] = int(env[name])
+    if "ECHO_CLIENT_IP_HEADER" in env:
+        api["client_ip_header"] = env["ECHO_CLIENT_IP_HEADER"].strip()
     if "ECHO_CORS_ORIGINS" in env:
         api["cors_origins"] = [o.strip() for o in env["ECHO_CORS_ORIGINS"].split(",") if o.strip()]
     if "ECHO_FRAME_ANCESTORS" in env:
@@ -382,6 +387,7 @@ def create_app(
     app.add_middleware(
         Guard,
         proxy_hops=int(api_cfg["proxy_hops"]),
+        ip_header=str(api_cfg.get("client_ip_header") or ""),
         per_minute=int(api_cfg["http_per_minute"]),
         static_per_minute=int(api_cfg["static_per_minute"]),
         heavy_per_minute=int(api_cfg["heavy_per_minute"]),

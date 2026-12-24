@@ -30,7 +30,8 @@ ENV ECHO_PUBLIC=1 \
     OMP_NUM_THREADS=1 \
     MKL_NUM_THREADS=1 \
     ECHO_HOSTING=Render \
-    ECHO_MAX_SESSIONS=4
+    ECHO_MAX_SESSIONS=4 \
+    ECHO_CLIENT_IP_HEADER=cf-connecting-ip
 
 EXPOSE 10000
 CMD ["sh", "-c", "exec python scripts/run_server.py --host 0.0.0.0 --port ${PORT:-10000} --no-reload"]
