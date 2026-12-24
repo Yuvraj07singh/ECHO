@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/status-experimental-orange" alt="Experimental">
 </p>
 
-<p align="center"><b>Live demo:</b> <i>coming soon</i></p>
+<p align="center"><b>Live demo:</b> <a href="https://echo-sign.onrender.com">echo-sign.onrender.com</a> <i>(free server: the first visit after a quiet spell takes about a minute to wake up)</i></p>
 
 ---
 
