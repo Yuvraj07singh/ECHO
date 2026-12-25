@@ -23,12 +23,17 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Optional
 
 import numpy as np
 
 __all__ = [
-    "SEQ_LEN", "SPELLING_LABEL", "clip_features", "active_span", "SequenceModel", "SignSegmenter", "feature_dim",
+    "SEQ_LEN",
+    "SPELLING_LABEL",
+    "clip_features",
+    "active_span",
+    "SequenceModel",
+    "SignSegmenter",
+    "feature_dim",
 ]
 
 SEQ_LEN = 32  # frames the model sees (clips are resampled to this length)
@@ -56,7 +61,7 @@ def _present(points: np.ndarray) -> np.ndarray:
     return np.any(points[:, :, :2] != 0.0, axis=(1, 2))
 
 
-def active_span(seq: np.ndarray, pad: int = 2) -> Optional[tuple[int, int]]:
+def active_span(seq: np.ndarray, pad: int = 2) -> tuple[int, int] | None:
     """First/last frame with any hand visible (padded), or None."""
     lh, rh, _, _ = _split(seq)
     idx = np.where(_present(lh) | _present(rh))[0]
@@ -81,7 +86,7 @@ def _fill_gaps(points: np.ndarray, present: np.ndarray) -> np.ndarray:
 def _resample(x: np.ndarray, length: int) -> np.ndarray:
     """Resample (T, ...) to (length, ...) by linear interpolation in time."""
     T = len(x)
-    if T == length:
+    if length == T:
         return x
     pos = np.linspace(0, T - 1, length)
     lo = np.floor(pos).astype(int)
@@ -94,8 +99,8 @@ def clip_features(
     seq: np.ndarray,
     aspect: float,
     use_face: bool = True,
-    length: Optional[int] = SEQ_LEN,
-) -> Optional[np.ndarray]:
+    length: int | None = SEQ_LEN,
+) -> np.ndarray | None:
     """(T, 189) landmark frames -> (length, F) model features, or None.
 
     ``length=None`` keeps every frame (T', F) — used for fingerspelling,
@@ -106,7 +111,7 @@ def clip_features(
     span = active_span(seq)
     if span is None:
         return None
-    seq = seq[span[0]:span[1]]
+    seq = seq[span[0] : span[1]]
     lh, rh, pose, face = (a.copy() for a in _split(seq))
     for part in (lh, rh, pose, face):
         part[:, :, 1] *= aspect  # isotropic
@@ -173,12 +178,12 @@ def clip_features(
 
     frames = np.concatenate(
         [
-            rh_n.reshape(len(seq), -1),        # 63
-            lh_n.reshape(len(seq), -1),        # 63
-            rh_local.reshape(len(seq), -1),    # 63
-            lh_local.reshape(len(seq), -1),    # 63
-            pose_n.reshape(len(seq), -1),      # 22
-            face_n.reshape(len(seq), -1),      # 20
+            rh_n.reshape(len(seq), -1),  # 63
+            lh_n.reshape(len(seq), -1),  # 63
+            rh_local.reshape(len(seq), -1),  # 63
+            lh_local.reshape(len(seq), -1),  # 63
+            pose_n.reshape(len(seq), -1),  # 22
+            face_n.reshape(len(seq), -1),  # 20
             np.stack([rp, lp], axis=1).astype(np.float32),  # 2
         ],
         axis=1,
@@ -202,12 +207,12 @@ class SignSegmenter:
     clip; still shapes are the hand-shape model's job.
     """
 
-    PRE_ROLL = 8            # frames kept from before the movement starts
-    MOVE_SPEED = 2.5        # palm lengths per second = "moving"
-    MIN_MOVING = 4          # moving frames needed for a clip to count
-    END_STILL = 0.22        # seconds of stillness that end a sign
-    END_ABSENT = 3          # frames without hands that end a sign
-    MAX_SECONDS = 3.5       # longer than any single sign: cut it
+    PRE_ROLL = 8  # frames kept from before the movement starts
+    MOVE_SPEED = 2.5  # palm lengths per second = "moving"
+    MIN_MOVING = 4  # moving frames needed for a clip to count
+    END_STILL = 0.22  # seconds of stillness that end a sign
+    END_ABSENT = 3  # frames without hands that end a sign
+    MAX_SECONDS = 3.5  # longer than any single sign: cut it
 
     def __init__(self) -> None:
         self.reset()
@@ -217,23 +222,23 @@ class SignSegmenter:
         self.recording = False
         self.moving = False
         self._moving_frames = 0
-        self._still_since: Optional[float] = None
+        self._still_since: float | None = None
         self._absent = 0
-        self._last: Optional[tuple[float, np.ndarray]] = None
+        self._last: tuple[float, np.ndarray] | None = None
         self._started = 0.0
 
     @staticmethod
     def _wrists(frame: np.ndarray, aspect: float) -> tuple[list[np.ndarray], float]:
         out, palm = [], 0.0
         for start in (0, 63):
-            h = frame[start:start + 63].reshape(21, 3)
+            h = frame[start : start + 63].reshape(21, 3)
             if np.any(h[:, :2] != 0):
                 p = h[:, :2] * np.array([1.0, aspect], dtype=np.float32)
                 out.append(p[[0, 5, 9, 13, 17]].mean(axis=0))
                 palm = max(palm, float(np.linalg.norm(p[9] - p[0])))
         return out, palm
 
-    def feed(self, frame: np.ndarray, now: float, aspect: float) -> Optional[np.ndarray]:
+    def feed(self, frame: np.ndarray, now: float, aspect: float) -> np.ndarray | None:
         """Add one frame; returns a finished clip (T, 189) or None."""
         frame = np.asarray(frame, dtype=np.float32)
         centres, palm = self._wrists(frame, aspect)
@@ -265,9 +270,9 @@ class SignSegmenter:
                 self._started = now
                 self._moving_frames = 1
                 self._still_since = None
-                self.frames = self.frames[-(self.PRE_ROLL + 1):]
+                self.frames = self.frames[-(self.PRE_ROLL + 1) :]
             else:
-                self.frames = self.frames[-self.PRE_ROLL:]
+                self.frames = self.frames[-self.PRE_ROLL :]
             return None
 
         if self.moving:
@@ -281,10 +286,10 @@ class SignSegmenter:
             return self._finish()
         return None
 
-    def _finish(self) -> Optional[np.ndarray]:
+    def _finish(self) -> np.ndarray | None:
         clip = np.stack(self.frames) if self.frames else None
         enough = self._moving_frames >= self.MIN_MOVING
-        tail = self.frames[-self.PRE_ROLL:] if self._absent == 0 else []
+        tail = self.frames[-self.PRE_ROLL :] if self._absent == 0 else []
         self.reset()
         self.frames = tail
         if clip is None or not enough or len(clip) < 8:
@@ -320,7 +325,7 @@ class SequenceModel:
         p, _ = self.predict(x)
         return p[0] if single else p
 
-    def predict(self, x: np.ndarray) -> tuple[np.ndarray, Optional[np.ndarray]]:
+    def predict(self, x: np.ndarray) -> tuple[np.ndarray, np.ndarray | None]:
         """(N, SEQ_LEN, F) -> (probabilities, unit-length embeddings or None)."""
         outs = self.session.run(None, {self.input_name: np.asarray(x, dtype=np.float32)})
         logits = outs[0] - outs[0].max(axis=1, keepdims=True)
@@ -329,7 +334,7 @@ class SequenceModel:
         return p, (outs[1] if self.has_embedding and len(outs) > 1 else None)
 
     @classmethod
-    def load(cls, models_dir: str | Path, language: str) -> Optional["SequenceModel"]:
+    def load(cls, models_dir: str | Path, language: str) -> SequenceModel | None:
         path = Path(models_dir) / f"{language}_signs.onnx"
         if not path.exists() or not path.with_suffix(".json").exists():
             return None

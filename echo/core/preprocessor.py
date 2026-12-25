@@ -15,8 +15,6 @@ Transforms raw 189-dim landmark vectors into model-ready features:
 
 from __future__ import annotations
 
-from typing import Optional
-
 import numpy as np
 
 
@@ -32,13 +30,13 @@ class Preprocessor:
     #   left_shoulder  starts at 126 + 5*3 = 141  (x,y,z at 141-143)
     #   right_shoulder starts at 126 + 6*3 = 144  (x,y,z at 144-146)
     _POSE_OFFSET = 126
-    _LEFT_SHOULDER_IDX = 5   # index within our 11-element pose subset
+    _LEFT_SHOULDER_IDX = 5  # index within our 11-element pose subset
     _RIGHT_SHOULDER_IDX = 6
 
     def __init__(self, feature_dim: int = 189, eps: float = 1e-6) -> None:
         self.feature_dim = feature_dim
         self.eps = eps
-        self._prev_frame: Optional[np.ndarray] = None
+        self._prev_frame: np.ndarray | None = None
 
     # ------------------------------------------------------------------
     # Public API

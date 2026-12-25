@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Optional
 
 import numpy as np
 
@@ -44,7 +43,7 @@ def two_hand_features(points: np.ndarray, present: np.ndarray) -> np.ndarray:
     p = np.asarray(points, dtype=np.float32)
     pr = np.asarray(present, dtype=bool)
     n = len(p)
-    out = [hand_features(p[:, k]) * pr[:, k:k + 1] for k in (0, 1)]
+    out = [hand_features(p[:, k]) * pr[:, k : k + 1] for k in (0, 1)]
     both = (pr[:, 0] & pr[:, 1])[:, None]
     s0 = _scale(p[:, 0])[:, None] + 1e-6
     s1 = _scale(p[:, 1])[:, None] + 1e-6
@@ -52,8 +51,12 @@ def two_hand_features(points: np.ndarray, present: np.ndarray) -> np.ndarray:
     rel = (w1 - w0) / (0.5 * (s0 + s1))
     b_in_a = ((p[:, 1] - w0[:, None]) / s0[:, :, None]).reshape(n, -1)
     a_in_b = ((p[:, 0] - w1[:, None]) / s1[:, :, None]).reshape(n, -1)
-    out += [np.clip(rel, -8, 8) * both, np.clip(b_in_a, -8, 8) * both,
-            np.clip(a_in_b, -8, 8) * both, pr.astype(np.float32)]
+    out += [
+        np.clip(rel, -8, 8) * both,
+        np.clip(b_in_a, -8, 8) * both,
+        np.clip(a_in_b, -8, 8) * both,
+        pr.astype(np.float32),
+    ]
     return np.nan_to_num(np.concatenate(out, axis=1)).astype(np.float32)
 
 
@@ -101,10 +104,9 @@ class LettersModel:
     def predict_proba(self, points: np.ndarray, present: np.ndarray) -> np.ndarray:
         """(N, 2, 21, 2), (N, 2) -> (N, letters), averaged with the mirror image."""
         mp, mpr = mirror(points, present)
-        return 0.5 * (self._forward(two_hand_features(points, present))
-                      + self._forward(two_hand_features(mp, mpr)))
+        return 0.5 * (self._forward(two_hand_features(points, present)) + self._forward(two_hand_features(mp, mpr)))
 
-    def read_frame(self, frame: np.ndarray, aspect: float) -> Optional[tuple[str, float]]:
+    def read_frame(self, frame: np.ndarray, aspect: float) -> tuple[str, float] | None:
         pts, pr = hands_from_frame(frame, aspect)
         if not pr.any():
             return None
@@ -113,9 +115,9 @@ class LettersModel:
         return self.labels[k], float(prob[k])
 
     # -- spelling a word from a run of frames ----------------------------
-    LETTER_ON = 0.45      # a frame counts as a letter at this confidence (tuned: evaluate_isl_spelling.py)
-    STILL = 0.12          # hand movement per frame (palm sizes) that still counts as held
-    MIN_RUN = 5           # frames a letter must be held (~0.17 s at 30 fps)
+    LETTER_ON = 0.45  # a frame counts as a letter at this confidence (tuned: evaluate_isl_spelling.py)
+    STILL = 0.12  # hand movement per frame (palm sizes) that still counts as held
+    MIN_RUN = 5  # frames a letter must be held (~0.17 s at 30 fps)
 
     def track(self, frames: np.ndarray, aspect: float) -> tuple[np.ndarray, np.ndarray]:
         """(T, 189) -> per-frame (letter index or -1, confidence); -1 = no held letter."""
@@ -147,13 +149,13 @@ class LettersModel:
         idx, _ = self.track(frames, aspect)
         return float((idx >= 0).mean()) if len(idx) else 0.0
 
-    def spell(self, frames: np.ndarray, aspect: float) -> Optional[tuple[str, float]]:
+    def spell(self, frames: np.ndarray, aspect: float) -> tuple[str, float] | None:
         """Read held letters in order -> (TEXT, confidence), or None."""
         idx, conf = self.track(frames, aspect)
         # smooth: each frame takes the most common letter around it
         sm = idx.copy()
         for t in range(len(idx)):
-            w = idx[max(0, t - 2):t + 3]
+            w = idx[max(0, t - 2) : t + 3]
             w = w[w >= 0]
             if len(w):
                 vals, counts = np.unique(w, return_counts=True)
@@ -171,14 +173,14 @@ class LettersModel:
                     letters[-1] = (k, end)
                 else:
                     letters.append((k, end))
-                    confs.append(float(conf[t:end + 1].mean()))
+                    confs.append(float(conf[t : end + 1].mean()))
             t = end + 1
         if not letters:
             return None
         return "".join(self.labels[k] for k, _ in letters).upper(), float(np.mean(confs))
 
     @classmethod
-    def load(cls, models_dir: str | Path = "models") -> Optional["LettersModel"]:
+    def load(cls, models_dir: str | Path = "models") -> LettersModel | None:
         path = Path(models_dir) / "isl_letters.npz"
         if not path.exists():
             return None

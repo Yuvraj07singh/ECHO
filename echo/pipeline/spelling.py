@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Optional
 
 import numpy as np
 
@@ -72,8 +71,9 @@ class SpellingModel:
             except Exception:
                 self.lm = None  # a broken file must not stop spelling
 
-    def read(self, frames: np.ndarray, aspect: float, use_lm: bool = True,
-             letters_only: bool = False) -> Optional[tuple[str, float]]:
+    def read(
+        self, frames: np.ndarray, aspect: float, use_lm: bool = True, letters_only: bool = False
+    ) -> tuple[str, float] | None:
         """(T, 189) frames -> (text, confidence 0..1), or None if no hand.
 
         Confidence is the model's average certainty over the characters it
@@ -114,7 +114,7 @@ class SpellingModel:
         return "".join(text), conf
 
     @classmethod
-    def load(cls, models_dir: str | Path, language: str) -> Optional["SpellingModel"]:
+    def load(cls, models_dir: str | Path, language: str) -> SpellingModel | None:
         path = Path(models_dir) / f"{language}_spelling.onnx"
         if not path.exists() or not path.with_suffix(".json").exists():
             return None

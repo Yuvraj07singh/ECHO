@@ -1386,6 +1386,11 @@ body.app {
   background: #000;
 }
 
+/* The back camera films someone else: show it as it is, not as a mirror. */
+.stage video[data-facing="environment"] {
+  transform: none;
+}
+
 .stage .overlay-canvas {
   position: absolute;
   inset: 0;

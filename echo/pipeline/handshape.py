@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Optional
 
 import numpy as np
 
@@ -88,7 +87,7 @@ class HandshapeModel:
         return prob[0] if single else prob
 
     @classmethod
-    def load_default(cls, models_dir: str | Path = "models") -> Optional["HandshapeModel"]:
+    def load_default(cls, models_dir: str | Path = "models") -> HandshapeModel | None:
         path = Path(models_dir) / "handshape.npz"
         if not path.exists():
             return None

@@ -31,6 +31,15 @@
   // ---------------------------------------------------------------------
   const grid = $('signs-grid');
   const q = $('signs-q');
+  const moreBtn = $('signs-more-btn');
+  const count = $('signs-count');
+  const playerSheet = $('signs-player');
+  const shell = window.EchoShell;
+
+  // A few thousand buttons at once is slow to lay out on a phone: show a page
+  // of signs and add more on request. Search always looks through all of them.
+  const PAGE = 160;
+  let limit = PAGE;
 
   function describe(entry) {
     if (entry.kind === 'shape') return 'Hand shape · hold it still';
@@ -41,20 +50,63 @@
     return 'Moving sign · harder to recognise';
   }
 
-  function render() {
-    const needle = q.value.trim().toLowerCase().replace(/\s+/g, '_');
-    const shown = entries.filter((e) => (kind === 'all' || e.kind === kind)
-      && (!needle || e.sign.toLowerCase().includes(needle)));
-    grid.replaceChildren(...shown.map((e) => {
-      const b = el('button', 'sign-chip', formatSign(e.sign));
-      b.dataset.sign = e.sign;
-      if (e.kind === 'moving') b.append(el('i', 'sign-dot', ''));
-      b.setAttribute('aria-pressed', String(current && current.sign === e.sign));
-      b.addEventListener('click', () => select(e));
-      return b;
-    }));
-    if (!shown.length) grid.append(el('div', 'empty-state', entries.length ? 'No signs match.' : 'Loading…'));
+  function chip(e) {
+    const b = el('button', 'sign-chip', formatSign(e.sign));
+    b.type = 'button';
+    b.dataset.sign = e.sign;
+    if (e.kind === 'moving') b.append(el('i', 'sign-dot', ''));
+    b.setAttribute('aria-pressed', String(Boolean(current && current.sign === e.sign)));
+    b.addEventListener('click', () => {
+      select(e);
+      openPlayer();
+    });
+    return b;
   }
+
+  function matches() {
+    const needle = q.value.trim().toLowerCase().replace(/\s+/g, '_');
+    return entries.filter((e) => (kind === 'all' || e.kind === kind)
+      && (!needle || e.sign.toLowerCase().includes(needle)));
+  }
+
+  function render() {
+    const found = matches();
+    grid.replaceChildren(...found.slice(0, limit).map(chip));
+    if (!found.length) grid.append(el('div', 'empty-state', entries.length ? 'No signs match.' : 'Loading…'));
+    const rest = found.length - Math.min(limit, found.length);
+    moreBtn.classList.toggle('hidden', rest <= 0);
+    moreBtn.textContent = `Show ${Math.min(rest, PAGE * 2).toLocaleString('en')} more`;
+    count.textContent = !entries.length ? ''
+      : rest > 0 ? `Showing ${Math.min(limit, found.length).toLocaleString('en')} of ${found.length.toLocaleString('en')} signs`
+        : `${found.length.toLocaleString('en')} ${found.length === 1 ? 'sign' : 'signs'}`;
+  }
+
+  function filterChanged() {
+    limit = PAGE;
+    render();
+  }
+
+  moreBtn.addEventListener('click', () => {
+    const first = grid.children.length;
+    limit += PAGE * 2;
+    render();
+    // Keep the keyboard where the reader was: on the first new sign.
+    const next = grid.children[first];
+    if (next && next.focus) next.focus({ preventScroll: true });
+  });
+
+  // On a phone the player is a sheet over the list.
+  function openPlayer() {
+    if (shell && shell.phone()) shell.openSheet(playerSheet);
+  }
+  const syncPaused = () => player.setPaused(Boolean(shell && shell.phone() && !playerSheet.classList.contains('open')));
+  playerSheet.addEventListener('sheetopen', syncPaused);
+  playerSheet.addEventListener('sheetclose', () => {
+    stopTrying();
+    syncPaused();
+  });
+  window.matchMedia('(max-width: 760px)').addEventListener('change', syncPaused);
+  syncPaused();
 
   async function select(entry) {
     current = entry;
@@ -80,6 +132,7 @@
 
   async function load() {
     entries = [];
+    limit = PAGE;
     render();
     try {
       const res = await fetch(`/api/dictionary?lang=${lang}`);
@@ -90,20 +143,23 @@
       showToast('Couldn’t load the sign list.', 'error');
     }
     const moving = entries.filter((e) => e.kind === 'moving').length;
-    $('signs-sub').textContent = `${entries.length} ${lang.toUpperCase()} signs`
-      + (moving ? ` · ${moving} shown by real Deaf signers` : '')
+    $('signs-sub').textContent = `${entries.length.toLocaleString('en')} ${lang.toUpperCase()} signs`
+      + (moving ? ` · ${moving.toLocaleString('en')} shown by real Deaf signers` : '')
       + '. Pick one, watch it, then try it yourself.';
     render();
-    const first = entries.find((e) => e.sign === wanted) || entries.find((e) => e.demo && e.kind === 'moving') || entries[0];
+    const linked = entries.find((e) => e.sign === wanted);
+    const first = linked || entries.find((e) => e.demo && e.kind === 'moving') || entries[0];
     wanted = null;
     if (first) select(first);
+    // A link to one sign opens it; otherwise a phone starts on the list.
+    if (linked) openPlayer();
   }
 
-  q.addEventListener('input', render);
+  q.addEventListener('input', filterChanged);
   document.querySelectorAll('.signs-filter button').forEach((b) => b.addEventListener('click', () => {
     kind = b.dataset.kind;
     document.querySelectorAll('.signs-filter button').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
-    render();
+    filterChanged();
   }));
   E.segmented($('signs-lang'), lang, (v) => {
     lang = v;

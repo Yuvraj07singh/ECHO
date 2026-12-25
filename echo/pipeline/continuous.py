@@ -18,7 +18,6 @@ from __future__ import annotations
 import json
 from collections import deque
 from pathlib import Path
-from typing import Optional
 
 import numpy as np
 
@@ -62,9 +61,12 @@ class ContinuousModel:
                 from echo.pipeline.ctc_lm import NGramLM
 
                 lm_meta = json.loads(lm_path.read_text(encoding="utf-8"))
-                self.set_lm(NGramLM(int(lm_meta["order"]), lm_meta["vocab"], lm_meta["counts"]),
-                            float(lm_meta.get("alpha", 0.3)), float(lm_meta.get("beta", 0.0)),
-                            int(lm_meta.get("beam", 8)))
+                self.set_lm(
+                    NGramLM(int(lm_meta["order"]), lm_meta["vocab"], lm_meta["counts"]),
+                    float(lm_meta.get("alpha", 0.3)),
+                    float(lm_meta.get("beta", 0.0)),
+                    int(lm_meta.get("beam", 8)),
+                )
             except Exception:
                 self.lm = None  # a broken file must not stop reading
 
@@ -83,18 +85,19 @@ class ContinuousModel:
         span = active_span(frames)
         if span is None or span[1] - span[0] < 8:
             return []
-        feats = clip_features(frames[span[0]:span[1]], aspect, use_face=self.use_face, length=None)
+        feats = clip_features(frames[span[0] : span[1]], aspect, use_face=self.use_face, length=None)
         if feats is None or len(feats) < 8:
             return []
         logp = self._logp(feats)
         if self.lm is not None:
             from echo.pipeline.ctc_lm import beam_decode
 
-            ids, _, spans = beam_decode(logp, self.labels, self.lm, self.lm_alpha, self.lm_beta, self.lm_beam,
-                                        with_spans=True)
+            ids, _, spans = beam_decode(
+                logp, self.labels, self.lm, self.lm_alpha, self.lm_beta, self.lm_beam, with_spans=True
+            )
             out_lm: list[tuple[str, int, float]] = []
             for k, (a, b) in zip(ids, spans):
-                conf = float(np.exp(logp[a:b + 1, k + 1].max()))
+                conf = float(np.exp(logp[a : b + 1, k + 1].max()))
                 frame = span[0] + self.time_step * ((a + b) // 2) + self.time_step // 2
                 out_lm.append((self.labels[k], frame, conf))
             return out_lm
@@ -107,14 +110,14 @@ class ContinuousModel:
             while end + 1 < len(best) and best[end + 1] == k:
                 end += 1
             if k != 0:
-                conf = float(np.exp(logp[t:end + 1, k].max()))
+                conf = float(np.exp(logp[t : end + 1, k].max()))
                 frame = span[0] + self.time_step * ((t + end) // 2) + self.time_step // 2
                 out.append((self.labels[k - 1], frame, conf))
             t = end + 1
         return out
 
     @classmethod
-    def load(cls, models_dir: str | Path, language: str) -> Optional["ContinuousModel"]:
+    def load(cls, models_dir: str | Path, language: str) -> ContinuousModel | None:
         path = Path(models_dir) / f"{language}_continuous.onnx"
         if not path.exists() or not path.with_suffix(".json").exists():
             return None
@@ -137,20 +140,21 @@ class ContinuousReader:
     stops, the letters are read as one name or word, in its place.
     """
 
-    WINDOW = 150        # frames looked at (5 s at 30 fps)
-    STEP = 6            # read again every this many frames
-    SETTLE = 14         # frames after a word before it is said (~0.45 s)
-    END_ABSENT = 8      # frames without hands = hands down: say the rest
+    WINDOW = 150  # frames looked at (5 s at 30 fps)
+    STEP = 6  # read again every this many frames
+    SETTLE = 14  # frames after a word before it is said (~0.45 s)
+    END_ABSENT = 8  # frames without hands = hands down: say the rest
     SAME_WORD_GAP = 36  # the same word within 1.2 s, with nothing between, is the same sign
-    SPELL_WINDOW = 24   # frames checked for "is this fingerspelling?"
-    SPELL_ON = 0.5      # spelling probability that counts as spelling
+    SPELL_WINDOW = 24  # frames checked for "is this fingerspelling?"
+    SPELL_ON = 0.5  # spelling probability that counts as spelling
     SPELL_MIN_STEPS = 3  # checks in a row (~0.6 s) before a stretch counts as spelling
-    HISTORY = 360       # frames kept for reading a long spelled name (12 s)
+    HISTORY = 360  # frames kept for reading a long spelled name (12 s)
     SPELL_PAD_BEFORE = 10  # frames read before the detected start of spelling
-    SPELL_PAD_AFTER = 6    # ... and after its detected end
+    SPELL_PAD_AFTER = 6  # ... and after its detected end
 
-    def __init__(self, model: ContinuousModel, min_confidence: float = 0.5,
-                 detect_spelling=None, read_spelling=None) -> None:
+    def __init__(
+        self, model: ContinuousModel, min_confidence: float = 0.5, detect_spelling=None, read_spelling=None
+    ) -> None:
         self.model = model
         self.min_confidence = min_confidence
         self.detect_spelling = detect_spelling
@@ -160,17 +164,17 @@ class ContinuousReader:
     def reset(self) -> None:
         self._frames: deque[np.ndarray] = deque(maxlen=self.WINDOW)
         self._history: deque[np.ndarray] = deque(maxlen=self.HISTORY)
-        self._n = 0                     # frames fed so far
+        self._n = 0  # frames fed so far
         self._since_read = 0
         self._absent = 0
-        self._unread = False            # hands seen since the last full read
-        self._said: list[tuple[str, int]] = []   # (word, absolute frame)
+        self._unread = False  # hands seen since the last full read
+        self._said: list[tuple[str, int]] = []  # (word, absolute frame)
         self._last_pos = -1
         self._spans: list[tuple[int, int]] = []  # spelled stretches (absolute frames)
-        self._open: Optional[int] = None         # start of a stretch that looks like spelling
+        self._open: int | None = None  # start of a stretch that looks like spelling
         self._open_last = 0
         self._open_steps = 0
-        self._checked = -1              # frames up to here are known spelling / not spelling
+        self._checked = -1  # frames up to here are known spelling / not spelling
 
     @property
     def spelling(self) -> bool:
@@ -210,7 +214,7 @@ class ContinuousReader:
         if self.detect_spelling is None or len(self._history) < self.SPELL_WINDOW:
             self._checked = self._n
             return []
-        window = np.stack(list(self._history)[-self.SPELL_WINDOW:])
+        window = np.stack(list(self._history)[-self.SPELL_WINDOW :])
         p = float(self.detect_spelling(window, aspect))
         out: list[tuple[str, float, str, int]] = []
         if p >= self.SPELL_ON:
@@ -233,7 +237,7 @@ class ContinuousReader:
         # A little extra on each side: the first letters come before spelling is detected.
         start, end = start - self.SPELL_PAD_BEFORE, min(self._n, end + self.SPELL_PAD_AFTER)
         first = self._n - len(self._history)
-        frames = list(self._history)[max(0, start - first):max(0, end - first)]
+        frames = list(self._history)[max(0, start - first) : max(0, end - first)]
         if len(frames) < 8:
             return []
         got = self.read_spelling(np.stack(frames), aspect)
@@ -260,8 +264,9 @@ class ContinuousReader:
             pos = start + rel
             if pos <= self._last_pos:
                 continue
-            if not final and (pos > self._n - self.SETTLE
-                              or (self.detect_spelling is not None and pos > self._checked)):
+            if not final and (
+                pos > self._n - self.SETTLE or (self.detect_spelling is not None and pos > self._checked)
+            ):
                 break  # too recent: wait to see what comes next
             if conf < self.min_confidence or self._in_spelling(pos):
                 continue

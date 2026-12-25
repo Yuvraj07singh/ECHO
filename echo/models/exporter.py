@@ -78,7 +78,7 @@ def verify_onnx(path: str | Path) -> bool:
     # Structural check
     onnx_model = onnx.load(path)
     onnx.checker.check_model(onnx_model)
-    logger.info("ONNX model structure verified ✓")
+    logger.info("ONNX model structure verified")
 
     # Runtime check with dummy input
     sess = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
@@ -87,7 +87,7 @@ def verify_onnx(path: str | Path) -> bool:
     dummy = np.random.randn(*shape).astype(np.float32)
     outputs = sess.run(None, {input_meta.name: dummy})
     logger.info(
-        "ONNX runtime inference verified ✓  output shapes: %s",
+        "ONNX runtime inference verified, output shapes: %s",
         [o.shape for o in outputs],
     )
     return True

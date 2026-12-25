@@ -20,9 +20,9 @@ import hashlib
 import json
 import logging
 import unicodedata
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Collection, Optional
 
 import numpy as np
 
@@ -43,7 +43,7 @@ MIN_EXAMPLES = 2
 class PersonalMatch:
     label: str
     similarity: float
-    margin: float      # over the next-best *different* taught word
+    margin: float  # over the next-best *different* taught word
     examples: int
 
 
@@ -60,7 +60,7 @@ def cut_signs(frames: np.ndarray, aspect: float, fps: float = 30.0) -> list[np.n
     if not clips:  # a slow or still sign: use the whole stretch with hands up
         span = active_span(frames)
         if span and span[1] - span[0] >= 8:
-            clips.append(frames[span[0]:span[1]])
+            clips.append(frames[span[0] : span[1]])
     return clips
 
 
@@ -129,8 +129,13 @@ class PersonalSigns:
             logger.info("Personal signs: %s", self.counts)
         return total
 
-    def match(self, language: str, embedding: Optional[np.ndarray],
-              similarity: float = MATCH_SIMILARITY, margin: float = MATCH_MARGIN) -> Optional[PersonalMatch]:
+    def match(
+        self,
+        language: str,
+        embedding: np.ndarray | None,
+        similarity: float = MATCH_SIMILARITY,
+        margin: float = MATCH_MARGIN,
+    ) -> PersonalMatch | None:
         """The taught word this clip is (or None)."""
         if embedding is None:
             return None
@@ -210,7 +215,7 @@ class SessionSigns(PersonalSigns):
         if label not in labels and len(set(labels)) >= self.MAX_WORDS:
             raise ValueError(f"at most {self.MAX_WORDS} taught signs")
         others = [i for i, lab in enumerate(labels) if lab != label]
-        mine = np.concatenate([emb[[i for i, lab in enumerate(labels) if lab == label]], e])[-self.MAX_EXAMPLES:]
+        mine = np.concatenate([emb[[i for i, lab in enumerate(labels) if lab == label]], e])[-self.MAX_EXAMPLES :]
         self._labels = {**self._labels, language: [labels[i] for i in others] + [label] * len(mine)}
         self._emb = {**self._emb, language: np.concatenate([emb[others], mine]).astype(np.float32)}
         return len(mine)
@@ -224,9 +229,14 @@ class SessionSigns(PersonalSigns):
         self._labels = {**self._labels, language: [labels[i] for i in rows]}
         self._emb = {**self._emb, language: emb[rows] if rows else np.zeros((0, EMBED_DIM), np.float32)}
 
-    def match(self, language: str, embedding: Optional[np.ndarray],
-              similarity: float = MATCH_SIMILARITY, margin: float = MATCH_MARGIN,
-              known: Optional[Collection[str]] = None) -> Optional[PersonalMatch]:
+    def match(
+        self,
+        language: str,
+        embedding: np.ndarray | None,
+        similarity: float = MATCH_SIMILARITY,
+        margin: float = MATCH_MARGIN,
+        known: Collection[str] | None = None,
+    ) -> PersonalMatch | None:
         """Words the sign model already knows (``known``) count after one correction;
         new words need MIN_EXAMPLES takes."""
         labels = self._labels.get(language, [])

@@ -31,8 +31,9 @@ import re
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 Scope = dict[str, Any]
 Receive = Callable[[], Awaitable[dict[str, Any]]]
@@ -120,8 +121,9 @@ class TokenBucket:
 class Usage:
     """Live-session limits per caller and for the whole server, per UTC day."""
 
-    def __init__(self, sessions_per_ip: int = 0, daily_minutes_per_ip: float = 0,
-                 daily_minutes_total: float = 0) -> None:
+    def __init__(
+        self, sessions_per_ip: int = 0, daily_minutes_per_ip: float = 0, daily_minutes_total: float = 0
+    ) -> None:
         self.sessions_per_ip = int(sessions_per_ip)
         self.per_ip_seconds = float(daily_minutes_per_ip) * 60
         self.total_seconds = float(daily_minutes_total) * 60
@@ -195,8 +197,17 @@ _HEAVY = {"/api/community/dataset", "/api/collector/export", "/api/csp-report"}
 class Guard:
     """Per-caller request rates and a body-size limit, for every HTTP request."""
 
-    def __init__(self, app: Callable, *, proxy_hops: int, per_minute: int, static_per_minute: int,
-                 heavy_per_minute: int, max_body_bytes: int, ip_header: str = "") -> None:
+    def __init__(
+        self,
+        app: Callable,
+        *,
+        proxy_hops: int,
+        per_minute: int,
+        static_per_minute: int,
+        heavy_per_minute: int,
+        max_body_bytes: int,
+        ip_header: str = "",
+    ) -> None:
         self.app = app
         self.proxy_hops = proxy_hops
         self.ip_header = ip_header
@@ -223,8 +234,9 @@ class Guard:
         key = client_ip(scope, self.proxy_hops, self.ip_header)
         if bucket is not None and not bucket.allow(key):
             wait = bucket.retry_after(key)
-            await _reply(send, 429, {"error": "too many requests, slow down"}, path,
-                         [(b"retry-after", str(wait).encode())])
+            await _reply(
+                send, 429, {"error": "too many requests, slow down"}, path, [(b"retry-after", str(wait).encode())]
+            )
             return
 
         if scope.get("method") in {"POST", "PUT", "PATCH", "DELETE"}:
@@ -244,14 +256,18 @@ class Guard:
         await self.app(scope, receive, send)
 
 
-async def _reply(send: Send, status: int, body: dict[str, Any], path: str,
-                 extra: list[tuple[bytes, bytes]] | None = None) -> None:
+async def _reply(
+    send: Send, status: int, body: dict[str, Any], path: str, extra: list[tuple[bytes, bytes]] | None = None
+) -> None:
     if path.startswith("/api/"):
         data, ctype = json.dumps(body).encode(), b"application/json"
     else:
         data, ctype = (body.get("error", "error").capitalize() + ".").encode(), b"text/plain; charset=utf-8"
-    headers = [(b"content-type", ctype), (b"content-length", str(len(data)).encode()),
-               (b"cache-control", b"no-store")] + (extra or [])
+    headers = [
+        (b"content-type", ctype),
+        (b"content-length", str(len(data)).encode()),
+        (b"cache-control", b"no-store"),
+    ] + (extra or [])
     await send({"type": "http.response.start", "status": status, "headers": headers})
     await send({"type": "http.response.body", "body": data})
 
@@ -272,24 +288,27 @@ def inline_script_hashes(web_dir: Path) -> list[str]:
     return sorted(hashes)
 
 
-def content_security_policy(host: str, secure: bool, frame_ancestors: list[str],
-                            script_hashes: list[str] | None = None) -> str:
+def content_security_policy(
+    host: str, secure: bool, frame_ancestors: list[str], script_hashes: list[str] | None = None
+) -> str:
     """Only Echo's own files may run; the camera stream stays in the page."""
     ws = f"wss://{host}" if secure else f"ws://{host} wss://{host}"
     ancestors = " ".join(["'self'", *frame_ancestors]) if frame_ancestors else "'none'"
-    return "; ".join([
-        "default-src 'self'",
-        # MediaPipe hand tracking compiles WebAssembly.
-        " ".join(["script-src 'self' 'wasm-unsafe-eval'", *(script_hashes or [])]),
-        "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data: blob:",
-        "media-src 'self' blob:",
-        "font-src 'self' data:",
-        f"connect-src 'self' {ws}",
-        "worker-src 'self' blob:",
-        "object-src 'none'",
-        "base-uri 'self'",
-        "form-action 'self'",
-        f"frame-ancestors {ancestors}",
-        "report-uri /api/csp-report",
-    ])
+    return "; ".join(
+        [
+            "default-src 'self'",
+            # MediaPipe hand tracking compiles WebAssembly.
+            " ".join(["script-src 'self' 'wasm-unsafe-eval'", *(script_hashes or [])]),
+            "style-src 'self' 'unsafe-inline'",
+            "img-src 'self' data: blob:",
+            "media-src 'self' blob:",
+            "font-src 'self' data:",
+            f"connect-src 'self' {ws}",
+            "worker-src 'self' blob:",
+            "object-src 'none'",
+            "base-uri 'self'",
+            "form-action 'self'",
+            f"frame-ancestors {ancestors}",
+            "report-uri /api/csp-report",
+        ]
+    )

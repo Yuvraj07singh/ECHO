@@ -336,6 +336,7 @@
         signStream.start();
         coachBtn.classList.remove('hidden');
         coach.start();
+        E.keepAwake(true);
       } catch (err) {
         const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
         showToast(
@@ -348,6 +349,7 @@
     function stopCamera() {
       signStream.stop();
       coach.stop();
+      E.keepAwake(false);
       coachBtn.classList.add('hidden');
       if (stream) stream.getTracks().forEach((t) => t.stop());
       stream = null;

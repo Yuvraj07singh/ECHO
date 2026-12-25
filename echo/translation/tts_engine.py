@@ -13,7 +13,6 @@ import logging
 import tempfile
 import threading
 from pathlib import Path
-from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +140,7 @@ class TTSEngine:
     # generate_audio → bytes (for WebSocket streaming)
     # ------------------------------------------------------------------
 
-    def generate_audio(self, text: str, lang: str = "en") -> Optional[bytes]:
+    def generate_audio(self, text: str, lang: str = "en") -> bytes | None:
         """Generate audio bytes without playing.
 
         Returns
@@ -156,7 +155,7 @@ class TTSEngine:
             return self._generate_gtts(text, lang)
         return self._generate_pyttsx3(text)
 
-    def _generate_gtts(self, text: str, lang: str) -> Optional[bytes]:
+    def _generate_gtts(self, text: str, lang: str) -> bytes | None:
         try:
             from gtts import gTTS
 
@@ -168,7 +167,7 @@ class TTSEngine:
             logger.error("gTTS generate error: %s", exc)
             return None
 
-    def _generate_pyttsx3(self, text: str) -> Optional[bytes]:
+    def _generate_pyttsx3(self, text: str) -> bytes | None:
         if self._pyttsx3_engine is None:
             logger.error("pyttsx3 engine not available")
             return None
@@ -200,8 +199,7 @@ class TTSEngine:
             if system == "Windows":
                 # Use the built-in Windows Media Player COM or powershell
                 subprocess.Popen(
-                    ["powershell", "-c",
-                     f"(New-Object Media.SoundPlayer '{path}').PlaySync()"],
+                    ["powershell", "-c", f"(New-Object Media.SoundPlayer '{path}').PlaySync()"],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                 )
