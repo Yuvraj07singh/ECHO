@@ -40,6 +40,44 @@ The live demo runs on Render's free plan as a single Docker web service.
 Render sits behind Cloudflare, so the build sets `ECHO_CLIENT_IP_HEADER=cf-connecting-ip` to identify
 visitors for rate limiting.
 
+### AWS (EC2 behind CloudFront)
+
+[`infra/aws/echo.yaml`](../infra/aws/echo.yaml) is a CloudFormation template that runs the same
+`deploy` branch image on AWS. It creates:
+
+| Resource | Role |
+|---|---|
+| EC2 `t4g.small` (Graviton, 2 GiB) | Builds and runs the `deploy` branch's Dockerfile, and checks the branch for a new build every 10 minutes |
+| Elastic IP | A fixed address for CloudFront to reach |
+| Security group | Port 80 from CloudFront's origin-facing prefix list only. There is no SSH port |
+| IAM role | Systems Manager access, so maintenance commands run without SSH |
+| CloudFront distribution | HTTPS on a `*.cloudfront.net` address, WebSockets, and edge caching of `/static/*` |
+
+The server also requires IMDSv2 with a hop limit of 1 (the container can't read the server's role
+credentials), uses standard CPU credits (a busy server slows down rather than incurring charges),
+encrypts its disk, and installs operating-system security updates weekly.
+
+```bash
+aws login                                   # browser sign-in, no access keys
+python scripts/deploy_aws.py up             # create or update the stack (ap-south-1 by default)
+python scripts/deploy_aws.py status         # address, server state and health
+python scripts/deploy_aws.py refresh        # pull the deploy branch now instead of waiting
+python scripts/deploy_aws.py logs           # bootstrap and server logs, through Systems Manager
+python scripts/deploy_aws.py down           # delete everything the stack created
+```
+
+The first `up` takes 5 to 15 minutes for CloudFront, and the new server then needs about 5 minutes to
+build the image. Publishing a build to the `deploy` branch updates Render and AWS alike.
+
+CloudFront appends the visitor's address to `X-Forwarded-For`, so the server runs with
+`ECHO_PROXY_HOPS=1` and an empty `ECHO_CLIENT_IP_HEADER`: a `CF-Connecting-IP` header would come
+straight from the visitor here, so it is not trusted.
+
+**Cost.** On the AWS free plan, the instance, its public IPv4 address and the disk are paid from the
+plan's credits (about $13 a month in ap-south-1); CloudFront's always-free allowance covers the traffic.
+A free-plan account is never charged, but the plan ends after six months: before then, either delete
+the stack or upgrade the account.
+
 ## Public-server hardening
 
 Set `ECHO_PUBLIC=1` on any server reachable from the internet. It enables the limits below and hides

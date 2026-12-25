@@ -1,0 +1,314 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Echo sign-language translator on AWS: one small EC2 server running the deploy branch's Docker
+  image, behind a CloudFront distribution that provides HTTPS, WebSockets and edge caching. The
+  server accepts traffic from CloudFront only and has no SSH port; it is managed through Systems
+  Manager. Create, update and delete it with scripts/deploy_aws.py.
+
+Parameters:
+  InstanceType:
+    Type: String
+    Default: t4g.small
+    AllowedValues: [t4g.small, t4g.micro, t3.small, t3.micro]
+    Description: A size the AWS free plan allows. t4g is ARM (Graviton); t3 is x86.
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: The account's default VPC.
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: A public subnet of that VPC, in a zone that offers the instance type.
+  CloudFrontPrefixListId:
+    Type: String
+    AllowedPattern: "^pl-[0-9a-f]+$"
+    Description: The managed prefix list com.amazonaws.global.cloudfront.origin-facing.
+  RepoUrl:
+    Type: String
+    Default: https://github.com/Yuvraj07singh/ECHO.git
+  Branch:
+    Type: String
+    Default: deploy
+    Description: The generated branch scripts/build_space.py publishes (code, models, Dockerfile).
+  MaxSessions:
+    Type: Number
+    Default: 4
+    MinValue: 1
+    MaxValue: 32
+    Description: Live conversations at once (ECHO_MAX_SESSIONS).
+  VolumeSize:
+    Type: Number
+    Default: 12
+    MinValue: 8
+    MaxValue: 30
+    Description: Root disk, GiB (gp3, encrypted).
+  ArmImageId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+  X86ImageId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+
+Conditions:
+  IsArm: !Equals [!Select [0, !Split [".", !Ref InstanceType]], t4g]
+  IsUsEast1: !Equals [!Ref "AWS::Region", us-east-1]
+
+Resources:
+  # Lets Systems Manager run commands on the server (refresh, logs) without an open SSH port.
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Echo web server
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref InstanceRole]
+
+  # HTTP from CloudFront's edge servers only: nobody can reach the server directly.
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Echo web server - HTTP from CloudFront only
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - Description: CloudFront origin-facing servers
+          IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          SourcePrefixListId: !Ref CloudFrontPrefixListId
+      Tags: [{Key: Name, Value: echo-sign}]
+
+  LaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        ImageId: !If [IsArm, !Ref ArmImageId, !Ref X86ImageId]
+        InstanceType: !Ref InstanceType
+        IamInstanceProfile: {Arn: !GetAtt InstanceProfile.Arn}
+        # Standard credits: a busy server slows to its baseline instead of running up a bill.
+        CreditSpecification: {CpuCredits: standard}
+        # IMDSv2 only, one hop: the container can't reach the server's role credentials.
+        MetadataOptions: {HttpEndpoint: enabled, HttpTokens: required, HttpPutResponseHopLimit: 1}
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs: {VolumeSize: !Ref VolumeSize, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true}
+        TagSpecifications:
+          - ResourceType: instance
+            Tags: [{Key: Name, Value: echo-sign}]
+          - ResourceType: volume
+            Tags: [{Key: Name, Value: echo-sign}]
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            # Echo web server, first boot (Amazon Linux 2023).
+            set -ux
+            exec >>/var/log/echo-bootstrap.log 2>&1
+
+            # 1 GiB of swap: headroom while the image builds.
+            if [ ! -f /swapfile ]; then
+              dd if=/dev/zero of=/swapfile bs=1M count=1024 && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+              echo '/swapfile none swap defaults 0 0' >> /etc/fstab
+            fi
+
+            # The public address changes once while the Elastic IP attaches, so network steps retry.
+            for i in 1 2 3 4 5 6 7 8 9 10; do dnf install -y docker git && break; sleep 15; done
+            systemctl enable --now docker
+
+            install -d -m 0755 /opt/echo
+            # Overrides the image's Render settings. Behind CloudFront the visitor is the last
+            # X-Forwarded-For entry (CloudFront appends it), and no CF-Connecting-IP is trusted.
+            cat > /opt/echo/echo.env <<'ENV'
+            ECHO_HOSTING=Amazon Web Services
+            ECHO_CLIENT_IP_HEADER=
+            ECHO_PROXY_HOPS=1
+            ECHO_MAX_SESSIONS=${MaxSessions}
+            ENV
+            chmod 0644 /opt/echo/echo.env
+
+            cat > /opt/echo/update.sh <<'SH'
+            #!/bin/bash
+            # Build and run the newest Echo from the deploy branch. Safe to run at any time.
+            set -euo pipefail
+            REPO='${RepoUrl}'
+            BRANCH='${Branch}'
+            SRC=/opt/echo/src
+            rebuild=0
+            if [ "$#" -gt 0 ] && [ "$1" = "--force" ]; then rebuild=1; fi
+            if [ ! -d "$SRC/.git" ]; then
+              rm -rf "$SRC"
+              git clone --quiet --depth 1 --branch "$BRANCH" "$REPO" "$SRC"
+              rebuild=1
+            else
+              git -C "$SRC" fetch --quiet --depth 1 origin "$BRANCH"
+              if [ "$(git -C "$SRC" rev-parse HEAD)" != "$(git -C "$SRC" rev-parse FETCH_HEAD)" ]; then
+                git -C "$SRC" reset --quiet --hard FETCH_HEAD
+                rebuild=1
+              fi
+            fi
+            if [ "$rebuild" = 0 ] && [ -n "$(docker ps -q --filter name=^echo$)" ]; then
+              exit 0
+            fi
+            rev=$(git -C "$SRC" rev-parse --short HEAD)
+            echo "building Echo $rev"
+            docker build --quiet -t "echo:$rev" "$SRC"
+            docker rm -f echo >/dev/null 2>&1 || true
+            docker run -d --name echo --restart unless-stopped \
+              --env-file /opt/echo/echo.env -p 80:10000 \
+              --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 \
+              --log-opt max-size=10m --log-opt max-file=3 \
+              "echo:$rev"
+            for i in $(seq 1 60); do
+              if curl -fsS -o /dev/null http://127.0.0.1/api/health; then echo "Echo $rev is up"; break; fi
+              sleep 2
+            done
+            docker image prune -af --filter until=72h >/dev/null || true
+            SH
+            chmod 0755 /opt/echo/update.sh
+
+            # Check the deploy branch every 10 minutes, like Render's auto-deploy.
+            cat > /etc/systemd/system/echo-update.service <<'UNIT'
+            [Unit]
+            Description=Build and run the newest Echo
+            Wants=network-online.target
+            After=network-online.target docker.service
+            Requires=docker.service
+
+            [Service]
+            Type=oneshot
+            ExecStart=/opt/echo/update.sh
+            Restart=on-failure
+            RestartSec=60
+            UNIT
+            cat > /etc/systemd/system/echo-update.timer <<'UNIT'
+            [Unit]
+            Description=Check for a new Echo every 10 minutes
+
+            [Timer]
+            OnBootSec=1min
+            OnUnitActiveSec=10min
+            RandomizedDelaySec=30
+
+            [Install]
+            WantedBy=timers.target
+            UNIT
+
+            # Weekly security updates for the operating system.
+            cat > /etc/systemd/system/echo-patch.service <<'UNIT'
+            [Unit]
+            Description=Install operating-system security updates
+
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/bin/dnf -y upgrade --releasever=latest --security
+            UNIT
+            cat > /etc/systemd/system/echo-patch.timer <<'UNIT'
+            [Unit]
+            Description=Weekly security updates
+
+            [Timer]
+            OnCalendar=Sun *-*-* 03:00:00
+            Persistent=true
+
+            [Install]
+            WantedBy=timers.target
+            UNIT
+
+            systemctl daemon-reload
+            systemctl enable --now echo-update.timer echo-patch.timer
+            systemctl start --no-block echo-update.service
+
+  Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      LaunchTemplate:
+        LaunchTemplateId: !Ref LaunchTemplate
+        Version: !GetAtt LaunchTemplate.LatestVersionNumber
+      SubnetId: !Ref SubnetId
+      SecurityGroupIds: [!GetAtt SecurityGroup.GroupId]
+
+  # A fixed address, so CloudFront's origin survives a stop and start.
+  ElasticIp:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags: [{Key: Name, Value: echo-sign}]
+
+  EipAssociation:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      AllocationId: !GetAtt ElasticIp.AllocationId
+      InstanceId: !Ref Instance
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    DependsOn: EipAssociation
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: Echo sign-language translator
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_All
+        Origins:
+          - Id: echo-server
+            # The Elastic IP's public DNS name (CloudFront origins are host names, not addresses).
+            DomainName: !If
+              - IsUsEast1
+              - !Sub
+                - ec2-${Dashed}.compute-1.amazonaws.com
+                - Dashed: !Join ["-", !Split [".", !Ref ElasticIp]]
+              - !Sub
+                - ec2-${Dashed}.${AWS::Region}.compute.amazonaws.com
+                - Dashed: !Join ["-", !Split [".", !Ref ElasticIp]]
+            CustomOriginConfig:
+              HTTPPort: 80
+              OriginProtocolPolicy: http-only
+              OriginReadTimeout: 60
+              OriginKeepaliveTimeout: 30
+        # Pages, the API and the WebSocket: never cached, every viewer header forwarded
+        # (Echo checks the WebSocket's Origin against the Host header).
+        DefaultCacheBehavior:
+          TargetOriginId: echo-server
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          CachedMethods: [GET, HEAD]
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad  # Managed-CachingDisabled
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3  # Managed-AllViewer
+          Compress: true
+        # Static files: cached at the edge for as long as Echo's Cache-Control allows (the
+        # hand-tracking runtime and fonts for 30 days); ?v= is part of the cache key.
+        CacheBehaviors:
+          - PathPattern: /static/*
+            TargetOriginId: echo-server
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD]
+            CachedMethods: [GET, HEAD]
+            CachePolicyId: 4cc15a8a-d715-48a4-82b8-cc0b614638fe  # Managed-UseOriginCacheControlHeaders-QueryStrings
+            Compress: true
+        # Don't keep serving an error after the server has recovered.
+        CustomErrorResponses:
+          - {ErrorCode: 500, ErrorCachingMinTTL: 0}
+          - {ErrorCode: 502, ErrorCachingMinTTL: 0}
+          - {ErrorCode: 503, ErrorCachingMinTTL: 0}
+          - {ErrorCode: 504, ErrorCachingMinTTL: 0}
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
+
+Outputs:
+  SiteUrl:
+    Description: Echo's public address
+    Value: !Sub https://${Distribution.DomainName}
+  DistributionId:
+    Value: !Ref Distribution
+  InstanceId:
+    Value: !Ref Instance
+  PublicIp:
+    Description: The server's address (reachable from CloudFront only)
+    Value: !Ref ElasticIp

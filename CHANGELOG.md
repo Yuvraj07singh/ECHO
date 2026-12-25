@@ -4,6 +4,15 @@ All notable changes to Echo are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- AWS deployment as code: a CloudFormation template (infra/aws/echo.yaml) that runs the public build
+  on an EC2 Graviton server behind CloudFront (HTTPS, WebSockets, edge caching), reachable from
+  CloudFront only and managed through Systems Manager, with scripts/deploy_aws.py to create, check,
+  refresh and delete it.
+
 ## [0.6.0] - 2026-12-25
 
 ### Added
