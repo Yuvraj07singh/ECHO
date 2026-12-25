@@ -26,6 +26,7 @@ pyttsx3==2.99
 # --- training & evaluation ---
 torchvision==0.29.2
 onnx==1.23.2
+onnxscript==0.7.2
 pandas==3.1.1
 pyarrow==26.0.1
 scikit-learn==1.9.1

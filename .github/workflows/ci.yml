@@ -43,8 +43,10 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
 
-      - name: Install system libraries for OpenCV
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0
+      - name: Install system libraries for OpenCV and MediaPipe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0 libegl1 libgles2
 
       - name: Install dependencies
         run: |
@@ -65,6 +67,6 @@ jobs:
       - name: Annotate failures
         if: failure()
         run: |
-          grep -E "^(FAILED|ERROR) " pytest.log | head -10 | while IFS= read -r line; do
+          grep -E "^(FAILED|ERROR) |unavailable \\(" pytest.log | head -10 | while IFS= read -r line; do
             echo "::error title=Test failure::${line}"
           done

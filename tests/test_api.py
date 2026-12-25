@@ -1,6 +1,7 @@
 """Tests for FastAPI REST and WebSocket endpoints."""
 
 import base64
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -197,7 +198,9 @@ def test_pages_signs_by_language_and_redirects():
         stats = client.get("/api/stats").json()
         assert stats["handshape_model"]["test_accuracy"] > 0.95
         assert stats["handshape_model"]["test_hands"] > 100_000
-        assert stats["training_history"] is not None
+        # The training curve comes from a local log (logs/ is not in the repository).
+        if Path("logs/training_history.json").exists():
+            assert stats["training_history"] is not None
 
         for asset in ("/static/js/hand.js", "/static/js/site.js", "/static/fonts/geist-latin.woff2"):
             assert client.get(asset).status_code == 200
