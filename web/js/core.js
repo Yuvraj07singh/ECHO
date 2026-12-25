@@ -124,7 +124,8 @@
       on = v;
       button.setAttribute('aria-pressed', String(on));
       button.classList.toggle('on', on);
-      button.textContent = on ? 'Spelling… tap to stop' : 'Spell A–Z';
+      // A button with an icon keeps it: only its label changes.
+      (button.querySelector('.btn-label') || button).textContent = on ? 'Spelling… tap to stop' : 'Spell A–Z';
     };
     button.addEventListener('click', () => {
       set(!on);
@@ -223,6 +224,45 @@
     }
   }
 
+  // Screen wake lock ------------------------------------------------------
+  // A phone dims and locks after half a minute without a touch, even while
+  // someone signs to it. Hold the screen on while the camera runs.
+  const wake = (() => {
+    let wanted = false;
+    let lock = null;
+    async function acquire() {
+      if (!wanted || lock || !('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+      try {
+        lock = await navigator.wakeLock.request('screen');
+        lock.addEventListener('release', () => {
+          lock = null;
+        });
+      } catch (_) {
+        lock = null;
+      }
+    }
+    // The browser drops the lock when the page is hidden; take it again on return.
+    document.addEventListener('visibilitychange', acquire);
+    return (on) => {
+      wanted = Boolean(on);
+      if (wanted) acquire();
+      else if (lock) {
+        lock.release().catch(() => {});
+        lock = null;
+      }
+    };
+  })();
+
+  /** True when the device has more than one camera (a phone's front and back). */
+  async function hasSeveralCameras() {
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      return devices.filter((d) => d.kind === 'videoinput').length > 1;
+    } catch (_) {
+      return false;
+    }
+  }
+
   // Segmented control ----------------------------------------------------
   function segmented(root, initial, onChange) {
     const buttons = Array.from(root.querySelectorAll('button[data-value]'));
@@ -298,7 +338,9 @@
         dx = (cw - dw) / 2;
       }
     }
-    const X = (p) => dx + (1 - p.x) * dw; // video is mirrored
+    // The front camera is shown mirrored, like a mirror; the back camera as it is.
+    const mirrored = !video || video.dataset.facing !== 'environment';
+    const X = (p) => dx + (mirrored ? 1 - p.x : p.x) * dw;
     const Y = (p) => dy + p.y * dh;
     const valid = (p) => p && !(p.x === 0 && p.y === 0);
 
@@ -1132,6 +1174,8 @@
     healthPromise,
     fetchVocabulary,
     segmented,
+    keepAwake: wake,
+    hasSeveralCameras,
     drawLandmarks,
     mountPlaceholderHand,
     loadTracker,

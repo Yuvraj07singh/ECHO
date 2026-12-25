@@ -4,6 +4,31 @@ All notable changes to Echo are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-25
+
+### Added
+
+- Phone app shell: a bottom navigation bar with icons, a "More" sheet for less-used pages, and a
+  single-row top bar showing the page title.
+- Bottom sheets on phones for settings, speech options, the "More" menu and the sign player, with
+  drag-to-dismiss, focus trapping and Escape to close.
+- Switch between the front and back cameras in Talk, so the hearing person can hold the phone and
+  point it at the signer.
+- The screen stays awake while the camera runs.
+- "Install Echo" in the phone menu, with instructions for iOS.
+
+### Changed
+
+- Talk on a phone fills one screen without page scrolling: camera on top, conversation below, reply
+  box above the navigation bar. Speech options move into a sheet opened from the top bar.
+- Landscape phones show the camera and the conversation side by side.
+- The sign dictionary loads signs in pages instead of all 2,930 at once; on phones the list is a
+  two-column grid with sticky search, and the player opens as a sheet.
+- The status page shows two figures per row on phones.
+- The landing and About pages use phone-scale type and spacing, with a solid navigation bar.
+- Text inputs use 16px type on phones so iOS does not zoom in, and touch targets are at least 44px.
+- Talk's tools have icons.
+
 ## [0.4.0] - 2026-12-25
 
 ### Added
@@ -64,6 +89,7 @@ All notable changes to Echo are documented in this file. The format follows
 - First public release: real-time ASL and ISL recognition in the browser, with speech output,
   translation, live captions, facial grammar and a sign dictionary.
 
+[0.5.0]: https://github.com/Yuvraj07singh/ECHO/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Yuvraj07singh/ECHO/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Yuvraj07singh/ECHO/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Yuvraj07singh/ECHO/compare/v0.1.0...v0.2.0

@@ -438,6 +438,7 @@
     micBtn.disabled = true;
     micLabel.textContent = 'Type below';
     micNote.textContent = 'This browser can’t turn speech into captions. Use Chrome, Edge or Safari, or type replies.';
+    micNote.classList.add('warn');
   }
 
   micBtn.addEventListener('click', () => {
@@ -486,14 +487,29 @@
   // ---------------------------------------------------------------------
   // Camera
   // ---------------------------------------------------------------------
+  // Front camera when the signer holds the phone; the back camera when the
+  // hearing person holds it and points it at the signer.
+  let facing = 'user';
+  const flipBtn = $('talk-flip-btn');
+
+  const openCamera = (mode) => navigator.mediaDevices.getUserMedia({
+    video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: mode },
+    audio: false,
+  });
+
+  async function showStream(next, wanted) {
+    stream = next;
+    // Mirror only the front camera (devices that don't say which camera it is: as asked).
+    const track = stream.getVideoTracks()[0];
+    const actual = (track && track.getSettings && track.getSettings().facingMode) || wanted;
+    video.dataset.facing = actual === 'environment' ? 'environment' : 'user';
+    video.srcObject = stream;
+    await video.play();
+  }
+
   async function startCamera() {
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
-        audio: false,
-      });
-      video.srcObject = stream;
-      await video.play();
+      await showStream(await openCamera(facing), facing);
       placeholder.classList.add('hidden');
       camBtn.classList.remove('hidden');
       handsChip.classList.remove('hidden');
@@ -501,16 +517,45 @@
       signStream.start();
       coachBtn.classList.remove('hidden');
       coach.start();
+      E.keepAwake(true);
+      E.hasSeveralCameras().then((several) => flipBtn.classList.toggle('hidden', !several || !stream));
     } catch (err) {
       const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
       showToast(denied ? 'Camera access was blocked. Allow it in your browser’s site settings.' : 'No camera found.', 'error');
     }
   }
 
+  async function flipCamera() {
+    if (!stream) return;
+    const next = facing === 'user' ? 'environment' : 'user';
+    flipBtn.disabled = true;
+    // Most phones open one camera at a time: close this one first.
+    signStream.stop();
+    stream.getTracks().forEach((t) => t.stop());
+    try {
+      await showStream(await openCamera({ exact: next }), next);
+      facing = next;
+      showToast(next === 'environment' ? 'Back camera: point it at the person signing.' : 'Front camera.', 'info');
+    } catch (_) {
+      try {
+        await showStream(await openCamera(facing), facing);
+        showToast('This device has no other camera to switch to.', 'error');
+      } catch (__) {
+        flipBtn.disabled = false;
+        stopCamera();
+        return;
+      }
+    }
+    flipBtn.disabled = false;
+    signStream.start();
+  }
+
   function stopCamera() {
     signStream.stop();
     coach.stop();
     coachBtn.classList.add('hidden');
+    flipBtn.classList.add('hidden');
+    E.keepAwake(false);
     if (stream) stream.getTracks().forEach((t) => t.stop());
     stream = null;
     video.srcObject = null;
@@ -544,6 +589,7 @@
     },
   }));
   camBtn.addEventListener('click', stopCamera);
+  flipBtn.addEventListener('click', flipCamera);
   E.mountPlaceholderHand('talk-placeholder-hand', 'hello');
 
   // Simulated signs for demos on servers with simulation enabled (#demo).

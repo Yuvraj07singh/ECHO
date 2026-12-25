@@ -61,6 +61,8 @@
       return { s, ox: W / 2 - ((minX + maxX) / 2) * s, oy: H / 2 - ((minY + maxY) / 2) * s, span };
     }
 
+    let paused = false;
+
     function setDemo(raw) {
       frames = fillGaps(raw || []);
       fit = computeFit(frames);
@@ -81,6 +83,7 @@
 
     function draw(now) {
       requestAnimationFrame(draw);
+      if (paused) return;
       const W = canvas.width;
       const H = canvas.height;
       ctx.clearRect(0, 0, W, H);
@@ -167,6 +170,11 @@
     return {
       setDemo,
       setSpeed(v) { speed = v; t0 = performance.now(); },
+      // Hidden (a closed sheet on a phone): stop drawing; play from the start when shown again.
+      setPaused(v) {
+        if (paused && !v) t0 = performance.now();
+        paused = Boolean(v);
+      },
       get speed() { return speed; },
       get empty() { return !frames.length; },
     };

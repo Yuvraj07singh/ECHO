@@ -8,14 +8,15 @@
   <meta name="theme-color" content="#050506" />
   <link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230c0c0d'/%3E%3Ccircle cx='8' cy='12' r='2.6' fill='%23ff5b14'/%3E%3Cpath d='M12 7.5a6 6 0 0 1 0 9M15.5 4.5a10 10 0 0 1 0 15' stroke='white' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/css/styles.css?v=5.2" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=5.3" />
+  <link rel="stylesheet" href="/static/css/mobile.css?v=5.3" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Echo" />
-  <script src="/static/js/pwa.js?v=1" defer></script>
+  <script src="/static/js/pwa.js?v=2" defer></script>
 </head>
 <body class="app talk" data-page="talk">
   <script>
@@ -64,6 +65,9 @@
         <span id="talk-ws-dot" class="dot disconnected"></span>
         <span id="talk-ws-text">Offline</span>
       </span>
+      <button id="talk-options-btn" class="icon-btn phone-only" type="button" data-sheet-open="talk-options" aria-haspopup="dialog" aria-expanded="false" aria-label="Signing and speech options" title="Signing and speech options">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+      </button>
     </div>
   </header>
 
@@ -103,28 +107,55 @@
       <div id="talk-phrases" class="fix-bar phrase-bar hidden" aria-label="Quick phrases"></div>
 
       <div class="dock">
-        <div class="group">
-          <button id="talk-cam-btn" class="btn btn-quiet hidden">Stop camera</button>
-          <button id="talk-coach-btn" class="btn btn-quiet hidden" type="button" title="Check framing, light and tracking">Camera check</button>
-          <button id="talk-spell-btn" class="btn btn-quiet spell-btn" type="button" aria-pressed="false" title="Fingerspell a name or word: letters appear as you spell, the word is said when you lower your hands">Spell A–Z</button>
-          <button id="talk-phrases-btn" class="btn btn-quiet" type="button" aria-expanded="false" aria-controls="talk-phrases" title="Say a common phrase with one tap, or type something for Echo to say">Phrases</button>
-          <button id="talk-teach-btn" class="btn btn-quiet" type="button" title="Teach Echo a sign of your own, like your name">Teach a sign</button>
+        <div class="group dock-tools">
+          <button id="talk-cam-btn" class="btn btn-quiet chip-btn hidden" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 10l5-3v10l-5-3"/><rect x="3" y="6" width="12" height="12" rx="3"/><path d="M3 3l18 18"/></svg>
+            <span class="btn-label">Stop camera</span>
+          </button>
+          <button id="talk-flip-btn" class="btn btn-quiet chip-btn hidden" type="button" title="Switch between the front and back cameras">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h2.5L8 6h8l1.5 2H20v11H4z"/><path d="M9.5 13.5a2.6 2.6 0 0 1 4.6-1.7M14.5 12.2a2.6 2.6 0 0 1-4.6 1.7"/><path d="M14.4 10.4v1.6h-1.6M9.6 15.2v-1.6h1.6"/></svg>
+            <span class="btn-label">Switch camera</span>
+          </button>
+          <button id="talk-coach-btn" class="btn btn-quiet chip-btn hidden" type="button" title="Check framing, light and tracking">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg>
+            <span class="btn-label">Camera check</span>
+          </button>
+          <button id="talk-spell-btn" class="btn btn-quiet chip-btn spell-btn" type="button" aria-pressed="false" title="Fingerspell a name or word: letters appear as you spell, the word is said when you lower your hands">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18l4.5-12L12 18M4.6 14h5.8"/><path d="M15 9.5a3 3 0 0 1 5.5 1.5V18M20.5 14.5c-3.5-.5-5.5.3-5.5 2a1.8 1.8 0 0 0 3 1.3"/></svg>
+            <span class="btn-label">Spell A–Z</span>
+          </button>
+          <button id="talk-phrases-btn" class="btn btn-quiet chip-btn" type="button" aria-expanded="false" aria-controls="talk-phrases" title="Say a common phrase with one tap, or type something for Echo to say">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M12 7.5l.9 1.9 2.1.3-1.5 1.4.4 2-1.9-1-1.9 1 .4-2-1.5-1.4 2.1-.3z"/></svg>
+            <span class="btn-label">Phrases</span>
+          </button>
+          <button id="talk-teach-btn" class="btn btn-quiet chip-btn" type="button" title="Teach Echo a sign of your own, like your name">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11V4.5a1.5 1.5 0 0 1 3 0V12M14 11.5V9"/><path d="M8 15l-1.8-2.2a1.5 1.5 0 0 0-2.4 1.8l2.3 3.2A6 6 0 0 0 11 20"/><path d="M18 13v7M14.5 16.5h7"/></svg>
+            <span class="btn-label">Teach a sign</span>
+          </button>
         </div>
-        <div class="group">
+        <div class="group dock-options sheet" id="talk-options" data-sheet-inline aria-labelledby="talk-options-title">
+          <div class="sheet-head phone-only">
+            <span class="sheet-grab" aria-hidden="true"></span>
+            <h2 id="talk-options-title">Signing and speech</h2>
+          </div>
           <label class="switch" title="Read signs that flow into each other, without pausing between them.">
             <input type="checkbox" id="fluent-toggle" />
-            Fluent signing
+            <span class="switch-text">Fluent signing<small class="phone-only">Read signs that flow into each other, without pausing between them</small></span>
           </label>
           <label class="switch">
             <input type="checkbox" id="speak-signs-toggle" checked />
-            Speak signs aloud
+            <span class="switch-text">Speak signs aloud<small class="phone-only">For the hearing person, in their language</small></span>
           </label>
-          <div class="select select-sm" title="Speak each finished sentence, or every sign as soon as it is recognised.">
-            <select id="speak-mode" aria-label="What to speak">
-              <option value="sentence">Whole sentences</option>
-              <option value="word">Each sign</option>
-            </select>
+          <div class="option-row">
+            <span class="option-label phone-only" aria-hidden="true">What to speak</span>
+            <div class="select select-sm" title="Speak each finished sentence, or every sign as soon as it is recognised.">
+              <select id="speak-mode" aria-label="What to speak">
+                <option value="sentence">Whole sentences</option>
+                <option value="word">Each sign</option>
+              </select>
+            </div>
           </div>
+          <button type="button" class="btn btn-snow sheet-done phone-only" data-sheet-close>Done</button>
         </div>
       </div>
     </section>
@@ -198,18 +229,22 @@
           <span id="mic-label">Tap to talk</span>
         </button>
         <label class="sr-only" for="reply-input">Type a reply</label>
-        <input id="reply-input" class="field" type="text" maxlength="300" placeholder="Or type what you want to say" />
-        <button type="submit" class="btn btn-snow" id="reply-send">Send</button>
+        <input id="reply-input" class="field" type="text" maxlength="300" placeholder="Type a reply" />
+        <button type="submit" class="btn btn-snow" id="reply-send" aria-label="Send">
+          <svg class="send-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+          <span class="btn-label">Send</span>
+        </button>
       </form>
       <p class="fineprint" id="mic-note">Live captions use your browser’s speech recognition.</p>
     </section>
   </main>
 
-  <script src="/static/js/hand.js?v=5.2"></script>
-  <script src="/static/js/core.js?v=5.2"></script>
-  <script src="/static/js/coach.js?v=5.2"></script>
-  <script src="/static/js/teach.js?v=5.2"></script>
-  <script src="/static/js/phrases.js?v=5.2"></script>
-  <script src="/static/js/talk.js?v=5.2"></script>
+  <script src="/static/js/shell.js?v=5.3"></script>
+  <script src="/static/js/hand.js?v=5.3"></script>
+  <script src="/static/js/core.js?v=5.3"></script>
+  <script src="/static/js/coach.js?v=5.3"></script>
+  <script src="/static/js/teach.js?v=5.3"></script>
+  <script src="/static/js/phrases.js?v=5.3"></script>
+  <script src="/static/js/talk.js?v=5.3"></script>
 </body>
 </html>

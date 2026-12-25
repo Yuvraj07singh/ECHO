@@ -42,7 +42,7 @@ constraints:
 | Personalisation | Teach a new sign in three takes; one-tap correction teaches the signer's own variant |
 | Conversation aids | One-tap phrases in the listener's language, typed speech, transcript export |
 | Sign dictionary | Every sign replayed by a real signer, with a practice mode that checks the user |
-| Platforms | Desktop and mobile browsers; installable as a progressive web app |
+| Platforms | Desktop and phone browsers, with a phone layout built for one-handed use; installable as a progressive web app |
 
 ## Performance
 
