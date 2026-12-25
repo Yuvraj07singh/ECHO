@@ -1,0 +1,30 @@
+name: Keep demo awake
+
+# Render's free plan stops a service after 15 minutes without traffic, and the next visitor then waits
+# about a minute while it starts. A request every 10 minutes keeps the public demo responsive. One
+# always-on service uses at most 744 of the 750 free instance-hours in a month.
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    name: Ping the live demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Request the health endpoint
+        run: |
+          for attempt in 1 2 3; do
+            if curl -fsS --max-time 90 -o /dev/null \
+                 -w "HTTP %{http_code} in %{time_total}s\n" \
+                 https://echo-sign.onrender.com/api/health; then
+              exit 0
+            fi
+            sleep 15
+          done
+          exit 1

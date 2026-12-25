@@ -18,8 +18,8 @@ jobs:
     name: Lint and format
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
       - run: pip install ruff==0.17.8
@@ -35,9 +35,9 @@ jobs:
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
           cache: pip
@@ -58,4 +58,13 @@ jobs:
           git checkout origin/deploy -- models
 
       - name: Run tests
-        run: python -m pytest -q -p no:cacheprovider
+        run: |
+          set -o pipefail
+          python -m pytest -q -p no:cacheprovider -rfE 2>&1 | tee pytest.log
+
+      - name: Annotate failures
+        if: failure()
+        run: |
+          grep -E "^(FAILED|ERROR) " pytest.log | head -10 | while IFS= read -r line; do
+            echo "::error title=Test failure::${line}"
+          done
