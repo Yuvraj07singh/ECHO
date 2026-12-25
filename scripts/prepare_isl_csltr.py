@@ -64,24 +64,33 @@ def main() -> int:
 
     with zipfile.ZipFile(args.zip) as z:
         text = z.read(ROOT + "corpus_csv_files/ISL Corpus sign glosses.csv").decode("utf-8-sig", "replace")
-        gloss = {r[0].strip().lower(): _gloss(r[1]) for r in csv.reader(io.StringIO(text))
-                 if len(r) >= 2 and r[0].strip() and r[0] != "Sentence"}
-        videos = [n for n in z.namelist() if n.startswith(ROOT + "Videos_Sentence_Level/")
-                  and n.lower().endswith((".mp4", ".mov", ".avi", ".mts"))]
+        gloss = {
+            r[0].strip().lower(): _gloss(r[1])
+            for r in csv.reader(io.StringIO(text))
+            if len(r) >= 2 and r[0].strip() and r[0] != "Sentence"
+        }
+        videos = [
+            n
+            for n in z.namelist()
+            if n.startswith(ROOT + "Videos_Sentence_Level/") and n.lower().endswith((".mp4", ".mov", ".avi", ".mts"))
+        ]
     todo = []
     for v in videos:
         sentence = v.split("/")[3].strip().lower()
         if sentence in gloss:
             todo.append((v, sentence))
-    print(f"{len(videos)} videos, {len(todo)} with a known sentence, {len(gloss)} sentences, {args.workers} workers",
-          flush=True)
+    print(
+        f"{len(videos)} videos, {len(todo)} with a known sentence, {len(gloss)} sentences, {args.workers} workers",
+        flush=True,
+    )
 
     scratch = tempfile.mkdtemp(prefix="echo-csltr-")
     sent_of = dict(todo)
     clips, sentences, glosses, aspects, names, failed = [], [], [], [], [], []
     with mp_proc.Pool(args.workers) as pool:
         for k, (member, frames, aspect, err) in enumerate(
-                pool.imap_unordered(_work, [(args.zip, v, scratch) for v, _ in todo])):
+            pool.imap_unordered(_work, [(args.zip, v, scratch) for v, _ in todo])
+        ):
             if err or frames is None or len(frames) < 8:
                 failed.append((member, err or "too short"))
             else:
@@ -96,8 +105,15 @@ def main() -> int:
     os.rmdir(scratch)
     offsets = np.zeros(len(clips) + 1, dtype=np.int64)
     offsets[1:] = np.cumsum([len(c) for c in clips])
-    np.savez(OUT, frames=np.concatenate(clips).astype(np.float16), offsets=offsets, sentence=np.array(sentences),
-             gloss=np.array(glosses), aspect=np.array(aspects, dtype=np.float32), video=np.array(names))
+    np.savez(
+        OUT,
+        frames=np.concatenate(clips).astype(np.float16),
+        offsets=offsets,
+        sentence=np.array(sentences),
+        gloss=np.array(glosses),
+        aspect=np.array(aspects, dtype=np.float32),
+        video=np.array(names),
+    )
     print(f"Wrote {OUT}: {len(clips)} videos ({len(failed)} failed)")
     for m, e in failed[:10]:
         print("  failed:", m, e)

@@ -32,14 +32,13 @@ def test_features_and_mirror():
     assert mp[0, 0, :, 0].mean() < mp[0, 1, :, 0].mean()
     back, _ = mirror(mp, mpr)
     assert np.allclose(back, p)
-    one = two_hand_features(np.stack([_hand(0.4, 0.5), np.zeros((21, 2), np.float32)])[None],
-                            np.array([[True, False]]))
+    one = two_hand_features(np.stack([_hand(0.4, 0.5), np.zeros((21, 2), np.float32)])[None], np.array([[True, False]]))
     assert np.all(one[0, 252:504] == 0)  # the missing hand contributes nothing
 
 
 def test_hands_from_frame_orders_left_to_right():
     f = np.zeros(189, np.float32)
-    f[0:63] = np.concatenate([_hand(0.7, 0.5), np.zeros((21, 1))], 1).reshape(-1)    # "left" slot, right of picture
+    f[0:63] = np.concatenate([_hand(0.7, 0.5), np.zeros((21, 1))], 1).reshape(-1)  # "left" slot, right of picture
     f[63:126] = np.concatenate([_hand(0.2, 0.5), np.zeros((21, 1))], 1).reshape(-1)
     pts, pr = hands_from_frame(f, 0.75)
     assert pr.all() and pts[0, :, 0].mean() < pts[1, :, 0].mean()
@@ -73,7 +72,7 @@ def test_quality_allows_long_sentences():
     fr = np.zeros((240, 189), np.float32)  # 8 s
     rng = np.random.default_rng(0)
     fr[:, 63:126] = 0.4 + rng.normal(0, 0.01, (240, 63))
-    fr[:, 126 + 15:126 + 21] = 0.5  # shoulders
+    fr[:, 126 + 15 : 126 + 21] = 0.5  # shoulders
     codes = lambda q: {i["code"] for i in q["issues"]}  # noqa: E731
     assert "too_long" in codes(assess(fr))
     assert "too_long" not in codes(assess(fr, sentence=True))
@@ -89,8 +88,9 @@ def test_personal_signs_skip_sentences(tmp_path):
             raise AssertionError("a sentence must not become a personal sign")
 
     np.save(tmp_path / "s.npy", np.full((60, 189), 0.4, np.float32))
-    (tmp_path / "s.json").write_text(json.dumps({"label": "my name", "language": "asl", "kind": "sentence",
-                                                 "npy_file": "s.npy"}), encoding="utf-8")
+    (tmp_path / "s.json").write_text(
+        json.dumps({"label": "my name", "language": "asl", "kind": "sentence", "npy_file": "s.npy"}), encoding="utf-8"
+    )
     assert PersonalSigns(tmp_path).load({"asl": Model()}) == 0
 
 

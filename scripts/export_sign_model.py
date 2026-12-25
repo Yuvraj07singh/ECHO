@@ -17,8 +17,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from echo.pipeline.sequence import feature_dim  # noqa: E402
 from train_sequence import build_model, export_onnx  # noqa: E402
+
+from echo.pipeline.sequence import feature_dim  # noqa: E402
 
 
 def main() -> int:

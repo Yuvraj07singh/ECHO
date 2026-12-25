@@ -44,11 +44,40 @@ URL = (
 )
 
 GESTURES = [
-    "call", "dislike", "fist", "four", "grabbing", "grip", "hand_heart", "hand_heart2",
-    "holy", "like", "little_finger", "middle_finger", "mute", "no_gesture", "ok", "one",
-    "palm", "peace", "peace_inverted", "point", "rock", "stop", "stop_inverted",
-    "take_picture", "three", "three2", "three3", "three_gun", "thumb_index",
-    "thumb_index2", "timeout", "two_up", "two_up_inverted", "xsign",
+    "call",
+    "dislike",
+    "fist",
+    "four",
+    "grabbing",
+    "grip",
+    "hand_heart",
+    "hand_heart2",
+    "holy",
+    "like",
+    "little_finger",
+    "middle_finger",
+    "mute",
+    "no_gesture",
+    "ok",
+    "one",
+    "palm",
+    "peace",
+    "peace_inverted",
+    "point",
+    "rock",
+    "stop",
+    "stop_inverted",
+    "take_picture",
+    "three",
+    "three2",
+    "three3",
+    "three_gun",
+    "thumb_index",
+    "thumb_index2",
+    "timeout",
+    "two_up",
+    "two_up_inverted",
+    "xsign",
 ]
 
 # Photos were taken on phones held either way up, and the landmarks are
@@ -142,7 +171,7 @@ def main() -> int:
             print("Opening remote archive…", flush=True)
             z = zipfile.ZipFile(io.BufferedReader(_HttpFile(URL), buffer_size=1 << 20))
         print(f"Split {split}", flush=True)
-        for g, ann in _load_split(z, split, cache).items():
+        for ann in _load_split(z, split, cache).values():
             for item in ann.values():
                 for lab, lm, box in zip(item["labels"], item["hand_landmarks"], item["bboxes"]):
                     if lm and len(lm) == 21 and box[2] > 0 and box[3] > 0:

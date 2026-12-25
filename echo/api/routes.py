@@ -19,7 +19,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import (
     FileResponse,
@@ -114,14 +113,20 @@ def register_routes(app: FastAPI) -> None:
 
     @app.get("/manifest.webmanifest", include_in_schema=False)
     async def web_manifest():
-        return FileResponse(web_dir / "manifest.webmanifest", media_type="application/manifest+json",
-                            headers={"Cache-Control": "public, max-age=3600"})
+        return FileResponse(
+            web_dir / "manifest.webmanifest",
+            media_type="application/manifest+json",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
 
     @app.get("/sw.js", include_in_schema=False)
     async def service_worker():
         # Never cached: a new release must reach installed apps straight away.
-        return FileResponse(web_dir / "sw.js", media_type="text/javascript",
-                            headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
+        return FileResponse(
+            web_dir / "sw.js",
+            media_type="text/javascript",
+            headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"},
+        )
 
     # Old URLs
     @app.get("/teach", include_in_schema=False)
@@ -154,7 +159,9 @@ def register_routes(app: FastAPI) -> None:
             "sign_models": {
                 lang: len(model.meta.get("labels") or [])
                 for lang, model in (getattr(pipeline, "_sequence_models", None) or {}).items()
-            } if pipeline_ok else {},
+            }
+            if pipeline_ok
+            else {},
             "simulation_enabled": bool(app.state.config["api"].get("enable_simulation")),
             "collector_enabled": bool(app.state.config["api"].get("enable_collector", True)),
             "review_required": bool(app.state.config["api"].get("review_required")),
@@ -236,7 +243,7 @@ def register_routes(app: FastAPI) -> None:
                 is_handshape_log = raw_hist.get("model") == "handshape"
                 if n > 0 and (is_handshape_log == (not serving_trained_model)):
                     training_history = {
-                        "epochs": [f"E{i+1}" for i in range(n)],
+                        "epochs": [f"E{i + 1}" for i in range(n)],
                         "train_acc": raw_hist.get("train_acc", []),
                         "val_acc": raw_hist.get("val_acc", []),
                     }
@@ -362,9 +369,7 @@ def register_routes(app: FastAPI) -> None:
         if not text:
             return JSONResponse({"error": "text is required"}, status_code=400)
         if len(text) > _MAX_TTS_CHARS:
-            return JSONResponse(
-                {"error": f"text exceeds {_MAX_TTS_CHARS} characters"}, status_code=400
-            )
+            return JSONResponse({"error": f"text exceeds {_MAX_TTS_CHARS} characters"}, status_code=400)
         if not _LANG_RE.match(lang):
             return JSONResponse({"error": "invalid lang"}, status_code=400)
 
@@ -520,11 +525,20 @@ def register_routes(app: FastAPI) -> None:
         python = str(gpu) if gpu.exists() else sys.executable
         log_path = root / "logs" / f"adapt_{language}.log"
         log_path.parent.mkdir(parents=True, exist_ok=True)
-        log = open(log_path, "w", encoding="utf-8")
+        log = open(log_path, "w", encoding="utf-8")  # noqa: SIM115 - handed to the child process
         proc = subprocess.Popen(
-            [python, "-u", str(root / "scripts" / "adapt_continuous.py"), "--language", language,
-             "--custom", str(_custom_dir().resolve())],
-            cwd=str(root), stdout=log, stderr=subprocess.STDOUT,
+            [
+                python,
+                "-u",
+                str(root / "scripts" / "adapt_continuous.py"),
+                "--language",
+                language,
+                "--custom",
+                str(_custom_dir().resolve()),
+            ],
+            cwd=str(root),
+            stdout=log,
+            stderr=subprocess.STDOUT,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         log.close()
@@ -536,8 +550,11 @@ def register_routes(app: FastAPI) -> None:
     async def personal_adapt_status(request: Request):
         _personal_allowed(request)
         proc = adapt["proc"]
-        out: dict[str, Any] = {"running": bool(proc is not None and proc.poll() is None),
-                               "language": adapt["language"], "code": adapt["code"]}
+        out: dict[str, Any] = {
+            "running": bool(proc is not None and proc.poll() is None),
+            "language": adapt["language"],
+            "code": adapt["code"],
+        }
         if adapt["started"]:
             out["seconds"] = round(time.time() - adapt["started"])
         if adapt["log"] is not None and Path(adapt["log"]).exists():

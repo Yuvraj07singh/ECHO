@@ -24,7 +24,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import numpy as np
 
@@ -42,12 +42,34 @@ DEFAULT_ASPECT = 0.75
 # are left out rather than guessed.
 LANGUAGE_SIGNS: dict[str, list[str]] = {
     "asl": [
-        "hello", "thank_you", "please", "i_love_you", "yes", "good", "bad", "ok",
-        "peace", "help", "call_me", "one", "three", "four", "W", "L",
+        "hello",
+        "thank_you",
+        "please",
+        "i_love_you",
+        "yes",
+        "good",
+        "bad",
+        "ok",
+        "peace",
+        "help",
+        "call_me",
+        "one",
+        "three",
+        "four",
+        "W",
+        "L",
     ],
     "isl": [
-        "namaste", "hello", "help", "good", "bad", "ok", "peace", "i_love_you",
-        "call_me", "one",
+        "namaste",
+        "hello",
+        "help",
+        "good",
+        "bad",
+        "ok",
+        "peace",
+        "i_love_you",
+        "call_me",
+        "one",
     ],
 }
 
@@ -55,29 +77,40 @@ LANGUAGE_SIGNS: dict[str, list[str]] = {
 # by rules below).  Shapes missing here are not signs in that language.
 _SHAPE_SIGN: dict[str, dict[str, str]] = {
     "asl": {
-        "fist": "yes", "thumbs_up": "good", "thumbs_down": "bad", "ok": "ok",
-        "one": "one", "v": "peace", "three": "three", "w": "W", "four": "four",
-        "call": "call_me", "l": "L",
+        "fist": "yes",
+        "thumbs_up": "good",
+        "thumbs_down": "bad",
+        "ok": "ok",
+        "one": "one",
+        "v": "peace",
+        "three": "three",
+        "w": "W",
+        "four": "four",
+        "call": "call_me",
+        "l": "L",
     },
     "isl": {
-        "thumbs_up": "good", "thumbs_down": "bad", "ok": "ok", "one": "one",
-        "v": "peace", "call": "call_me",
+        "thumbs_up": "good",
+        "thumbs_down": "bad",
+        "ok": "ok",
+        "one": "one",
+        "v": "peace",
+        "call": "call_me",
     },
 }
 
 # Signs that ARE a held hand shape (no movement in the sign itself). The moving-sign model may know
 # these words too (ASL Citizen has I LOVE YOU, ONE...), but a held shape must still be read for them;
 # every other still-shape word is only the first moment of a moving sign and is left to that model.
-HELD_SIGNS: frozenset[str] = frozenset({"i_love_you", "one", "three", "four", "W", "L", "peace", "ok",
-                                       "good", "bad"})  # thumbs up / down: held gestures, not a moment of GOOD/BAD
+HELD_SIGNS: frozenset[str] = frozenset(
+    {"i_love_you", "one", "three", "four", "W", "L", "peace", "ok", "good", "bad"}
+)  # thumbs up / down: held gestures, not a moment of GOOD/BAD
 
-BUILTIN_SIGNS: list[str] = list(
-    dict.fromkeys(label for signs in LANGUAGE_SIGNS.values() for label in signs)
-)
+BUILTIN_SIGNS: list[str] = list(dict.fromkeys(label for signs in LANGUAGE_SIGNS.values() for label in signs))
 
-_EDGE = 0.004          # a landmark this close to the frame edge = hand is cut off
-_MIN_PALM = 0.02       # palm smaller than 2% of the frame width = too far to read
-_THUMB_OUT = 0.68      # thumb tip ↔ index knuckle, in palm sizes (horns vs I-love-you)
+_EDGE = 0.004  # a landmark this close to the frame edge = hand is cut off
+_MIN_PALM = 0.02  # palm smaller than 2% of the frame width = too far to read
+_THUMB_OUT = 0.68  # thumb tip ↔ index knuckle, in palm sizes (horns vs I-love-you)
 
 # Custom-sign matching in the model's standardised feature space.  Measured on
 # HaGRID: the same shape by different people is ~4.8 apart (3 nearest of 60),
@@ -98,7 +131,7 @@ class SignGestureRecognizer:
         custom_dir: str | Path = "data/custom",
         language: str = "asl",
         model_dir: str | Path = "models",
-        model: Optional[HandshapeModel] = None,
+        model: HandshapeModel | None = None,
     ) -> None:
         self.custom_dir = Path(custom_dir)
         self.language = language.lower()
@@ -120,11 +153,11 @@ class SignGestureRecognizer:
     def set_language(self, language: str) -> None:
         self.language = language.lower()
 
-    def _lang(self, language: Optional[str]) -> str:
+    def _lang(self, language: str | None) -> str:
         lang = (language or self.language or "asl").lower()
         return lang if lang in LANGUAGE_SIGNS else "asl"
 
-    def get_vocabulary(self, language: Optional[str] = None) -> list[str]:
+    def get_vocabulary(self, language: str | None = None) -> list[str]:
         lang = self._lang(language)
         vocab = list(LANGUAGE_SIGNS[lang]) if self.model is not None else []
         for lbl in self._custom.get(lang, {}):
@@ -146,7 +179,7 @@ class SignGestureRecognizer:
         """Usable hands in the frame, as isotropic 2D points."""
         out = []
         for side, start in (("left", 0), ("right", 63)):
-            h = raw[start:start + 63].reshape(21, 3)
+            h = raw[start : start + 63].reshape(21, 3)
             if not np.any(h != 0.0):
                 continue
             xy = h[:, :2].astype(np.float32)
@@ -154,8 +187,7 @@ class SignGestureRecognizer:
             iso = xy.copy()
             iso[:, 1] *= aspect
             palm = _palm(iso)
-            out.append({"side": side, "iso": iso, "palm": palm, "cut": cut,
-                        "usable": (not cut) and palm >= _MIN_PALM})
+            out.append({"side": side, "iso": iso, "palm": palm, "cut": cut, "usable": (not cut) and palm >= _MIN_PALM})
         return out
 
     def _features(self, iso: np.ndarray, side: str) -> np.ndarray:
@@ -175,9 +207,9 @@ class SignGestureRecognizer:
     def predict(
         self,
         raw_landmarks: np.ndarray,
-        language: Optional[str] = None,
-        aspect: Optional[float] = None,
-    ) -> tuple[Optional[str], float, list[dict[str, Any]]]:
+        language: str | None = None,
+        aspect: float | None = None,
+    ) -> tuple[str | None, float, list[dict[str, Any]]]:
         """Classify one 189-dim holistic landmark vector.
 
         Returns ``(label, confidence, top_k)`` or ``(None, 0.0, top_k)`` when
@@ -200,7 +232,7 @@ class SignGestureRecognizer:
 
         candidates: dict[str, float] = {}
 
-        def offer(label: Optional[str], conf: float) -> None:
+        def offer(label: str | None, conf: float) -> None:
             if label and label in LANGUAGE_SIGNS[lang] and conf > candidates.get(label, 0.0):
                 candidates[label] = conf
 
@@ -224,7 +256,7 @@ class SignGestureRecognizer:
             if custom is not None and custom[1] >= 0.5 and custom[1] > best_builtin:
                 ranked.insert(0, custom)
 
-        top_k = [{"label": l, "confidence": round(c, 4)} for l, c in ranked[:5]]
+        top_k = [{"label": label, "confidence": round(c, 4)} for label, c in ranked[:5]]
         if not ranked:
             return None, 0.0, top_k
         label, conf = ranked[0]
@@ -259,9 +291,7 @@ class SignGestureRecognizer:
         return []
 
     @staticmethod
-    def _open_hand_place(
-        p: np.ndarray, palm: float, pose: np.ndarray, face: np.ndarray, aspect: float
-    ) -> Optional[str]:
+    def _open_hand_place(p: np.ndarray, palm: float, pose: np.ndarray, face: np.ndarray, aspect: float) -> str | None:
         """THANK YOU (fingers at the mouth/chin) or PLEASE (hand on the chest)."""
         mouth_pts = face[[3, 7, 8]]  # chin, upper lip, lower lip
         mouth_pts = mouth_pts[np.any(mouth_pts != 0.0, axis=1)]
@@ -345,12 +375,10 @@ class SignGestureRecognizer:
 
         total = sum(len(v) for v in custom.values())
         if total:
-            logger.info("Loaded %d custom signs: %s", total, {l: list(v) for l, v in custom.items()})
+            logger.info("Loaded %d custom signs: %s", total, {label: list(v) for label, v in custom.items()})
         return total
 
-    def _match_custom(
-        self, hands: list[dict[str, Any]], lang: str
-    ) -> Optional[tuple[str, float]]:
+    def _match_custom(self, hands: list[dict[str, Any]], lang: str) -> tuple[str, float] | None:
         signs = self._custom.get(lang, {})
         if not signs:
             return None

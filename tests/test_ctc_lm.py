@@ -34,8 +34,17 @@ def test_without_context_it_reads_like_greedy_and_keeps_double_letters():
 def test_context_settles_a_letter_the_hand_left_unclear():
     lm = NGramLM.train(["google", "goal", "log", "bag"] * 20, order=4, vocab=SYMBOLS)
     # g o o (g or a? the hand is 55/45 for "a") l e  -> only "google"-like text makes sense
-    spec = [{"g": 0.9}, {"-": 0.9}, {"o": 0.9}, {"-": 0.9}, {"o": 0.9}, {"-": 0.9},
-            {"a": 0.5, "g": 0.4}, {"-": 0.9}, {"l": 0.9}]
+    spec = [
+        {"g": 0.9},
+        {"-": 0.9},
+        {"o": 0.9},
+        {"-": 0.9},
+        {"o": 0.9},
+        {"-": 0.9},
+        {"a": 0.5, "g": 0.4},
+        {"-": 0.9},
+        {"l": 0.9},
+    ]
     lp = _frames(spec)
     assert _text(beam_decode(lp, SYMBOLS, lm=None)[0]) == "gooal"
     assert _text(beam_decode(lp, SYMBOLS, lm=lm, alpha=1.0, beta=0.5)[0]) == "googl"

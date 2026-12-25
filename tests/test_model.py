@@ -23,11 +23,13 @@ def test_echo_lstm_forward_and_predict():
 
 def test_augmentations_preserve_shape():
     seq = torch.randn(30, 189)
-    aug = ComposeAugmentation([
-        TemporalAugmentation(p=1.0),
-        SpatialAugmentation(p=1.0),
-        NoiseAugmentation(p=1.0),
-    ])
+    aug = ComposeAugmentation(
+        [
+            TemporalAugmentation(p=1.0),
+            SpatialAugmentation(p=1.0),
+            NoiseAugmentation(p=1.0),
+        ]
+    )
     out = aug(seq)
     assert out.shape == (30, 189)
     assert torch.all(torch.isfinite(out))

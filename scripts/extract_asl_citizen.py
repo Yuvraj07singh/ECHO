@@ -68,8 +68,14 @@ def read_splits(z: zipfile.ZipFile) -> list[dict[str, str]]:
             video = r.get("video file") or r.get("video_file") or ""
             member = videos.get(Path(video).name)
             if member:
-                rows.append({"member": member, "gloss": r.get("gloss", ""),
-                             "signer": r.get("participant id", ""), "split": part})
+                rows.append(
+                    {
+                        "member": member,
+                        "gloss": r.get("gloss", ""),
+                        "signer": r.get("participant id", ""),
+                        "split": part,
+                    }
+                )
     return rows
 
 
@@ -94,7 +100,8 @@ def _make_landmarker():
     opts = vision.HolisticLandmarkerOptions(
         base_options=BaseOptions(model_asset_path=str(TASK)),
         running_mode=vision.RunningMode.VIDEO,
-        min_face_detection_confidence=0.5, min_pose_detection_confidence=0.5,
+        min_face_detection_confidence=0.5,
+        min_pose_detection_confidence=0.5,
         min_hand_landmarks_confidence=0.5,
     )
     return vision.HolisticLandmarker.create_from_options(opts)
@@ -148,12 +155,19 @@ def video_frames(path: str) -> tuple[np.ndarray, float]:
                 s = MAX_SIDE / max(h, w)
                 frame = cv2.resize(frame, (round(w * s), round(h * s)), interpolation=cv2.INTER_AREA)
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            res = landmarker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb),
-                                              int(k * stride * 1000 / fps))
-            rows.append(np.concatenate([
-                _flat(res.left_hand_landmarks), _flat(res.right_hand_landmarks),
-                _flat(res.pose_landmarks, POSE_IDS), _flat(res.face_landmarks, FACE_IDS),
-            ]))
+            res = landmarker.detect_for_video(
+                mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), int(k * stride * 1000 / fps)
+            )
+            rows.append(
+                np.concatenate(
+                    [
+                        _flat(res.left_hand_landmarks),
+                        _flat(res.right_hand_landmarks),
+                        _flat(res.pose_landmarks, POSE_IDS),
+                        _flat(res.face_landmarks, FACE_IDS),
+                    ]
+                )
+            )
             k += 1
             for _ in range(stride - 1):  # skipped frames are filled in below
                 cap.grab()
@@ -210,23 +224,28 @@ def extract(zip_path: str, workers: int, limit: int, test_per_sign: int = 0) -> 
         turn[key] = turn.get(key, 0) + 1
         ranked.append((r["split"] == "test", turn[key], r["member"]))
     ranked.sort()
-    todo = [m for is_test, n, m in ranked if not (is_test and test_per_sign and n > test_per_sign)
-            and not (OUT_DIR / (Path(m).stem + ".npz")).exists()]
+    todo = [
+        m
+        for is_test, n, m in ranked
+        if not (is_test and test_per_sign and n > test_per_sign) and not (OUT_DIR / (Path(m).stem + ".npz")).exists()
+    ]
     if limit:
         todo = todo[:limit]
     print(f"{len(rows):,} videos in the splits, {len(todo):,} still to do, {workers} workers", flush=True)
     scratch = tempfile.mkdtemp(prefix="echo-aslc-")
     t0, done, failed = time.time(), 0, []
     with mp_proc.Pool(workers, maxtasksperchild=200) as pool:
-        for member, n, err in pool.imap_unordered(_work, [(zip_path, m, scratch) for m in todo], chunksize=4):
+        for member, _n, err in pool.imap_unordered(_work, [(zip_path, m, scratch) for m in todo], chunksize=4):
             done += 1
             if err:
                 failed.append((member, err))
             if done % 200 == 0 or done == len(todo):
                 rate = done / (time.time() - t0)
                 left = (len(todo) - done) / rate / 3600 if rate else 0
-                print(f"{done:,}/{len(todo):,}  {rate:.1f} videos/s  ~{left:.1f} h left  ({len(failed)} failed)",
-                      flush=True)
+                print(
+                    f"{done:,}/{len(todo):,}  {rate:.1f} videos/s  ~{left:.1f} h left  ({len(failed)} failed)",
+                    flush=True,
+                )
     os.rmdir(scratch)
     for member, err in failed[:20]:
         print("failed:", member, err)
@@ -254,11 +273,20 @@ def pack(zip_path: str) -> int:
     offsets = np.zeros(len(clips) + 1, dtype=np.int64)
     offsets[1:] = np.cumsum([len(c) for c in clips])
     PACKED.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(PACKED, frames=np.concatenate(clips).astype(np.float16), offsets=offsets, labels=np.array(labels),
-             signer=np.array(signer), split=np.array(split), aspect=np.array(aspect, dtype=np.float32),
-             research_only=np.array(True))
-    print(f"Wrote {PACKED}: {len(clips):,} clips, {len(set(labels)):,} signs, {len(set(signer))} signers "
-          f"({split.count('test'):,} test clips from unseen signers). RESEARCH USE ONLY.")
+    np.savez(
+        PACKED,
+        frames=np.concatenate(clips).astype(np.float16),
+        offsets=offsets,
+        labels=np.array(labels),
+        signer=np.array(signer),
+        split=np.array(split),
+        aspect=np.array(aspect, dtype=np.float32),
+        research_only=np.array(True),
+    )
+    print(
+        f"Wrote {PACKED}: {len(clips):,} clips, {len(set(labels)):,} signs, {len(set(signer))} signers "
+        f"({split.count('test'):,} test clips from unseen signers). RESEARCH USE ONLY."
+    )
     return 0
 
 

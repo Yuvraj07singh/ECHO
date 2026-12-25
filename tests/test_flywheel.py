@@ -17,9 +17,18 @@ FIXTURE = ROOT / "tests" / "fixtures" / "isl_clips.npz"
 def _save(src: Path, name: str, label: str, frames: np.ndarray, **meta) -> None:
     empty = np.zeros((10, 189), dtype=np.float32)
     np.save(src / f"{name}.npy", np.concatenate([empty, frames, empty]).astype(np.float32))
-    (src / f"{name}.json").write_text(json.dumps({
-        "label": label, "language": "isl", "npy_file": f"{name}.npy", "video_aspect": 0.75, **meta,
-    }), encoding="utf-8")
+    (src / f"{name}.json").write_text(
+        json.dumps(
+            {
+                "label": label,
+                "language": "isl",
+                "npy_file": f"{name}.npy",
+                "video_aspect": 0.75,
+                **meta,
+            }
+        ),
+        encoding="utf-8",
+    )
 
 
 def test_only_shared_good_known_signs_are_used(tmp_path):
@@ -29,18 +38,30 @@ def test_only_shared_good_known_signs_are_used(tmp_path):
     loud = clips["loud"].astype(np.float32)
     src = tmp_path / "custom"
     src.mkdir()
-    _save(src, "a", "Loud", loud, shared=True, contributor="asha")           # used (label matched loosely)
-    _save(src, "b", "loud", loud, shared=True, contributor="ravi")           # used
-    _save(src, "c", "loud", loud, shared=False)                               # private: skipped
-    _save(src, "d", "my_name_sign", loud, shared=True)                        # unknown sign: skipped
+    _save(src, "a", "Loud", loud, shared=True, contributor="asha")  # used (label matched loosely)
+    _save(src, "b", "loud", loud, shared=True, contributor="ravi")  # used
+    _save(src, "c", "loud", loud, shared=False)  # private: skipped
+    _save(src, "d", "my_name_sign", loud, shared=True)  # unknown sign: skipped
     _save(src, "e", "loud", loud, shared=True, quality={"ok": False, "score": 20})  # failed check
-    _save(src, "f", "loud", np.zeros_like(loud), shared=True)                 # no hands: skipped
+    _save(src, "f", "loud", np.zeros_like(loud), shared=True)  # no hands: skipped
 
     out = tmp_path / "community.npz"
     r = subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "build_community_dataset.py"), "--language", "isl",
-         "--source", str(src), "--models", str(ROOT / "models"), "--out", str(out)],
-        capture_output=True, text=True, cwd=ROOT,
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "build_community_dataset.py"),
+            "--language",
+            "isl",
+            "--source",
+            str(src),
+            "--models",
+            str(ROOT / "models"),
+            "--out",
+            str(out),
+        ],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
     )
     assert r.returncode == 0, r.stdout + r.stderr
     d = np.load(out)

@@ -1,7 +1,6 @@
 """Tests for LandmarkExtractor, Preprocessor, and SequenceBuffer."""
 
 import numpy as np
-import pytest
 
 from echo.core.preprocessor import Preprocessor
 from echo.core.sequence_buffer import SequenceBuffer

@@ -80,7 +80,7 @@ def main() -> int:
 
     logits, refs, sig = [], [], []
     for i in te:
-        fr = np.asarray(frames[offsets[i]:offsets[i + 1]], dtype=np.float32)
+        fr = np.asarray(frames[offsets[i] : offsets[i + 1]], dtype=np.float32)
         if len(fr) > model.max_frames:
             fr = fr[np.linspace(0, len(fr) - 1, model.max_frames).round().astype(int)]
         feats = clip_features(fr, float(aspect[i]), use_face=model.use_face, length=None)
@@ -118,6 +118,7 @@ def main() -> int:
             if len(g) < 2:  # as in SpellingModel.read: context never invents a spelling
                 return g
             return "".join(chars[k] for k in beam_decode(lp, chars, lm, a, b, BEAM)[0])
+
         return decode
 
     best = None
@@ -129,8 +130,10 @@ def main() -> int:
     g_acc, g_exact = score(test, greedy)
     l_acc, l_exact = score(test, with_lm(alpha, beta))
     print(f"tuned on {len(dev)} phrases: alpha {alpha}, beta {beta}")
-    print(f"test ({len(test)} phrases, {len(signers) - len(dev_signers)} unseen signers): "
-          f"letters {g_acc:.4f} -> {l_acc:.4f}, whole phrases {g_exact:.3f} -> {l_exact:.3f}")
+    print(
+        f"test ({len(test)} phrases, {len(signers) - len(dev_signers)} unseen signers): "
+        f"letters {g_acc:.4f} -> {l_acc:.4f}, whole phrases {g_exact:.3f} -> {l_exact:.3f}"
+    )
 
     out = models / "asl_spelling_lm.json"
     lm.to_json(

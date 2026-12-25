@@ -15,24 +15,24 @@ import logging
 import sys
 from pathlib import Path
 
-import yaml
 import torch
+import yaml
 
 # Ensure project root is on sys.path so `echo` package is importable
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from echo.models.lstm_classifier import EchoLSTM
-from echo.models.trainer import Trainer
-from echo.models.exporter import export_to_onnx, verify_onnx
-from echo.data.dataset import get_data_loaders
 from echo.data.augmentation import (
     ComposeAugmentation,
-    TemporalAugmentation,
-    SpatialAugmentation,
     NoiseAugmentation,
+    SpatialAugmentation,
+    TemporalAugmentation,
 )
+from echo.data.dataset import get_data_loaders
+from echo.models.exporter import export_to_onnx, verify_onnx
+from echo.models.lstm_classifier import EchoLSTM
+from echo.models.trainer import Trainer
 
 
 def parse_args() -> argparse.Namespace:
@@ -205,7 +205,7 @@ def main() -> None:
 
     # ----- Train -----
     logger.info("Starting training…")
-    history = trainer.train()
+    trainer.train()
 
     # ----- Evaluation on test set -----
     logger.info("Evaluating on test set…")

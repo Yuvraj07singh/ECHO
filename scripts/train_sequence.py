@@ -28,16 +28,20 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from echo.pipeline.sequence import (  # noqa: E402
-    SEQ_LEN, SPELLING_LABEL, SignSegmenter, clip_features, feature_dim,
+    SEQ_LEN,
+    SPELLING_LABEL,
+    SignSegmenter,
+    clip_features,
+    feature_dim,
 )
 
 CREDITS = {
     "include": "INCLUDE — Indian Sign Language dataset, Sridhar et al., ACM Multimedia 2020 "
-               "(AI4Bharat / IIT Madras), CC BY 4.0. Poses from AI4Bharat OpenHands.",
+    "(AI4Bharat / IIT Madras), CC BY 4.0. Poses from AI4Bharat OpenHands.",
     "asl-signs": "PopSign ASL v1.0 / Google Isolated Sign Language Recognition, Georgia Tech & "
-                 "Deaf Professional Arts Network, CC BY 4.0.",
+    "Deaf Professional Arts Network, CC BY 4.0.",
     "asl-big": "PopSign ASL v1.0 / Google ISLR (CC BY 4.0) + ASL Citizen, Microsoft Research 2023 "
-               "(52 Deaf signers; research licence: NON-COMMERCIAL use only) + ASL Fingerspelling (CC BY 4.0).",
+    "(52 Deaf signers; research licence: NON-COMMERCIAL use only) + ASL Fingerspelling (CC BY 4.0).",
 }
 NON_COMMERCIAL = {"asl-big"}
 
@@ -48,7 +52,7 @@ def _time_warp(f: np.ndarray, rng: np.random.Generator, amount: float) -> np.nda
     T = len(f)
     if T < 8 or amount <= 0:
         return f
-    knots = np.exp(rng.normal(0, 0.35 * amount, 5))       # relative speed in 5 stretches
+    knots = np.exp(rng.normal(0, 0.35 * amount, 5))  # relative speed in 5 stretches
     speed = np.interp(np.linspace(0, 4, T), np.arange(5), knots)
     pos = np.concatenate([[0.0], np.cumsum(speed)[:-1]])
     pos = pos / max(pos[-1], 1e-6) * (T - 1)
@@ -57,8 +61,9 @@ def _time_warp(f: np.ndarray, rng: np.random.Generator, amount: float) -> np.nda
     return f[np.clip(idx, 0, T - 1)]
 
 
-def augment_frames(frames: np.ndarray, aspect: float, rng: np.random.Generator, timing: bool = True,
-                   strength: float = 1.0) -> np.ndarray:
+def augment_frames(
+    frames: np.ndarray, aspect: float, rng: np.random.Generator, timing: bool = True, strength: float = 1.0
+) -> np.ndarray:
     """Random camera / person / timing changes on raw (T, 189) frames (zeros = missing).
 
     ``strength`` scales every change (0 = none).  At 1.0 it covers what a new
@@ -93,22 +98,22 @@ def augment_frames(frames: np.ndarray, aspect: float, rng: np.random.Generator, 
         hm = mask[:, hand].any(axis=1)
         if not hm.any():
             continue
-        h = xy[hm, hand]                                       # (t, 21, 2)
+        h = xy[hm, hand]  # (t, 21, 2)
         wrist = h[:, :1]
         palm = float(np.median(np.linalg.norm(h[:, 9] - h[:, 0], axis=1))) + 1e-6
-        size = math.exp(rng.normal(0, 0.10 * k))               # bigger / smaller hands
-        habit = rng.normal(0, 0.07 * k, (21, 2)) * palm        # this person's shape of each point
+        size = math.exp(rng.normal(0, 0.10 * k))  # bigger / smaller hands
+        habit = rng.normal(0, 0.07 * k, (21, 2)) * palm  # this person's shape of each point
         habit[0] = 0.0
-        shift = rng.normal(0, 0.25 * k, 2) * palm              # signs a little higher / lower / aside
+        shift = rng.normal(0, 0.25 * k, 2) * palm  # signs a little higher / lower / aside
         xy[hm, hand] = wrist + (h - wrist) * size + habit + shift
 
     # The camera: roll, distance/proportions, angle.
     cx, cy = 0.5, 0.5 * aspect
-    ang = rng.normal(0, 0.16 * k)                    # camera roll ~9°
-    zoom = math.exp(rng.normal(0, 0.15 * k))         # nearer / further away
-    sy = zoom * math.exp(rng.normal(0, 0.08 * k))    # aspect / body-proportion error
+    ang = rng.normal(0, 0.16 * k)  # camera roll ~9°
+    zoom = math.exp(rng.normal(0, 0.15 * k))  # nearer / further away
+    sy = zoom * math.exp(rng.normal(0, 0.08 * k))  # aspect / body-proportion error
     sx = zoom * math.exp(rng.normal(0, 0.06 * k))
-    sh = rng.normal(0, 0.09 * k)                     # shear (camera looking up / from the side)
+    sh = rng.normal(0, 0.09 * k)  # shear (camera looking up / from the side)
     c, s = math.cos(ang), math.sin(ang)
     x0, y0 = xy[:, :, 0] - cx, xy[:, :, 1] - cy
     x1 = (c * x0 - s * y0) * sx + sh * y0
@@ -116,7 +121,7 @@ def augment_frames(frames: np.ndarray, aspect: float, rng: np.random.Generator, 
     xy[:, :, 0] = x1 + cx + rng.normal(0, 0.04 * k)  # not centred in the picture
     xy[:, :, 1] = y1 + cy + rng.normal(0, 0.04 * k)
     xy[:, :, 1] /= aspect
-    xy += rng.normal(0, 0.002, xy.shape)             # tracker jitter
+    xy += rng.normal(0, 0.002, xy.shape)  # tracker jitter
     pts[:, :, :2] = np.where(mask[:, :, None], xy, 0.0)
 
     # The tracker: a hand lost for a few frames now and then.
@@ -125,7 +130,7 @@ def augment_frames(frames: np.ndarray, aspect: float, rng: np.random.Generator, 
             if rng.random() < 0.3 * k:
                 for _ in range(int(rng.integers(1, 3))):
                     a = int(rng.integers(0, len(f)))
-                    pts[a:a + int(rng.integers(1, 5)), start:start + 21] = 0.0
+                    pts[a : a + int(rng.integers(1, 5)), start : start + 21] = 0.0
     return pts.reshape(len(pts), 189)
 
 
@@ -150,7 +155,7 @@ def live_piece(frames: np.ndarray, aspect: float, rng: np.random.Generator) -> n
         return frames
     if len(pieces) > 1 and rng.random() < 0.5:
         k = int(rng.integers(0, len(pieces) - 1))
-        return np.concatenate(pieces[k:k + 2])  # two pieces joined, as the session does
+        return np.concatenate(pieces[k : k + 2])  # two pieces joined, as the session does
     return pieces[int(rng.integers(0, len(pieces)))]
 
 
@@ -177,7 +182,7 @@ def spelling_windows(n_train: int, seed: int = 0):
                 start = a
             else:
                 start = int(rng.integers(a, b - win))
-            clips.append(np.asarray(frames[start:min(b, start + win)]))
+            clips.append(np.asarray(frames[start : min(b, start + win)]))
             out_split.append(part)
             out_aspect.append(float(aspect[i]))
     return clips, out_split, out_aspect
@@ -188,8 +193,9 @@ class ClipDataset:
     data-loading worker: on Windows every worker would otherwise get its own
     pickled copy of the whole dataset (too big to pass for ASL Signs)."""
 
-    def __init__(self, frames_path, offsets, idx, y, aspect, use_face, train, seed=0, piece_rate=0.0,
-                 strength=1.0, shifted=False):
+    def __init__(
+        self, frames_path, offsets, idx, y, aspect, use_face, train, seed=0, piece_rate=0.0, strength=1.0, shifted=False
+    ):
         self.piece_rate, self.strength = piece_rate, strength
         # shifted: a fixed, repeatable "new person, new camera" version of the
         # test clips — measures robustness, not just accuracy on the dataset.
@@ -213,10 +219,10 @@ class ClipDataset:
         if self.frames is None:
             self.frames = np.load(self.frames_path, mmap_mode="r")
         i = self.idx[k]
-        fr = np.asarray(self.frames[self.offsets[i]:self.offsets[i + 1]], dtype=np.float32)
+        fr = np.asarray(self.frames[self.offsets[i] : self.offsets[i + 1]], dtype=np.float32)
         a = float(self.aspect[i])
         if self.train:
-            rng = np.random.default_rng((self.seed * 1_000_003 + k * 7919 + int(time.time_ns() % 1_000_000)))
+            rng = np.random.default_rng(self.seed * 1_000_003 + k * 7919 + int(time.time_ns() % 1_000_000))
             if rng.random() < self.piece_rate:
                 fr = live_piece(fr, a, rng)
             fr = augment_frames(fr, a, rng, strength=self.strength)
@@ -236,12 +242,16 @@ def build_model(F: int, C: int, d: int = 192, layers: int = 3):
         def __init__(self):
             super().__init__()
             self.inp = nn.Sequential(nn.Linear(F, d), nn.LayerNorm(d), nn.GELU(), nn.Dropout(0.1))
-            self.conv = nn.ModuleList([
-                nn.Sequential(
-                    nn.Conv1d(d, d, 5, padding=2, groups=d), nn.Conv1d(d, d, 1), nn.GELU(),
-                )
-                for _ in range(2)
-            ])
+            self.conv = nn.ModuleList(
+                [
+                    nn.Sequential(
+                        nn.Conv1d(d, d, 5, padding=2, groups=d),
+                        nn.Conv1d(d, d, 1),
+                        nn.GELU(),
+                    )
+                    for _ in range(2)
+                ]
+            )
             self.norms = nn.ModuleList([nn.LayerNorm(d) for _ in range(2)])
             self.pos = nn.Parameter(torch.zeros(1, SEQ_LEN, d))
             layer = nn.TransformerEncoderLayer(d, 4, d * 2, dropout=0.2, batch_first=True, norm_first=True)
@@ -278,9 +288,14 @@ def export_onnx(model, out: Path) -> None:
 
     dummy = torch.zeros(1, SEQ_LEN, feature_dim())
     torch.onnx.export(
-        WithEmbedding(model.cpu().eval()), dummy, str(out), input_names=["x"],
+        WithEmbedding(model.cpu().eval()),
+        dummy,
+        str(out),
+        input_names=["x"],
         output_names=["logits", "embedding"],
-        dynamic_axes={"x": {0: "n"}, "logits": {0: "n"}, "embedding": {0: "n"}}, opset_version=17, dynamo=False,
+        dynamic_axes={"x": {0: "n"}, "logits": {0: "n"}, "embedding": {0: "n"}},
+        opset_version=17,
+        dynamo=False,
     )
 
 
@@ -294,20 +309,33 @@ def main() -> int:
     ap.add_argument("--dim", type=int, default=192)
     ap.add_argument("--layers", type=int, default=3)
     ap.add_argument("--seed", type=int, default=7)
-    ap.add_argument("--spelling-windows", type=int, default=0,
-                    help="add this many fingerspelling windows as a 'spelling' class (ASL)")
-    ap.add_argument("--piece-rate", type=float, default=0.35,
-                    help="share of training clips replaced by a live-segmenter piece")
-    ap.add_argument("--aug", type=float, default=1.0,
-                    help="strength of the new-person / new-camera augmentation (0 = off)")
-    ap.add_argument("--init", default="",
-                    help="start from this checkpoint (e.g. the ASL model) — transfer learning; "
-                         "layers whose shape differs (the output layer) start fresh")
+    ap.add_argument(
+        "--spelling-windows",
+        type=int,
+        default=0,
+        help="add this many fingerspelling windows as a 'spelling' class (ASL)",
+    )
+    ap.add_argument(
+        "--piece-rate", type=float, default=0.35, help="share of training clips replaced by a live-segmenter piece"
+    )
+    ap.add_argument(
+        "--aug", type=float, default=1.0, help="strength of the new-person / new-camera augmentation (0 = off)"
+    )
+    ap.add_argument(
+        "--init",
+        default="",
+        help="start from this checkpoint (e.g. the ASL model) — transfer learning; "
+        "layers whose shape differs (the output layer) start fresh",
+    )
     ap.add_argument("--lr", type=float, default=1.5e-3)
     ap.add_argument("--out", default="", help="where to write the model (default models/<language>_signs.onnx)")
-    ap.add_argument("--extra", action="append", default=[],
-                    help="extra dataset .npz to add, e.g. data/datasets/community-isl.npz "
-                         "(scripts/build_community_dataset.py); only signs already in --dataset are used")
+    ap.add_argument(
+        "--extra",
+        action="append",
+        default=[],
+        help="extra dataset .npz to add, e.g. data/datasets/community-isl.npz "
+        "(scripts/build_community_dataset.py); only signs already in --dataset are used",
+    )
     ap.add_argument("--extra-new", action="store_true", help="also learn new words from --extra sets")
     args = ap.parse_args()
 
@@ -325,12 +353,14 @@ def main() -> int:
     labels, split, aspect = d["labels"], d["split"], d["aspect"]
     for extra in args.extra:
         x = np.load(extra, allow_pickle=False)
-        x_frames = x["frames"] if "frames" in x.files else np.load(Path(extra).with_suffix(".frames.npy"), mmap_mode="r")
+        x_frames = (
+            x["frames"] if "frames" in x.files else np.load(Path(extra).with_suffix(".frames.npy"), mmap_mode="r")
+        )
         known = set(labels.tolist())
         keep = [i for i, lab in enumerate(x["labels"].tolist()) if lab in known or args.extra_new]
         if keep:
             xo = x["offsets"]
-            parts = [np.asarray(x_frames[xo[i]:xo[i + 1]]) for i in keep]
+            parts = [np.asarray(x_frames[xo[i] : xo[i + 1]]) for i in keep]
             lens = np.array([len(c) for c in parts])
             frames = np.concatenate([frames, np.concatenate(parts).astype(frames.dtype)])
             offsets = np.concatenate([offsets, offsets[-1] + np.cumsum(lens)])
@@ -349,21 +379,21 @@ def main() -> int:
         print(f"+ {len(sc):,} fingerspelling windows as '{SPELLING_LABEL}'")
     use_face = bool(np.any(frames[:, 159:189] != 0))
     # One memory-mappable copy on disk, shared by all data-loading workers.
-    frames_path = Path("data/datasets") / (
-        f"{args.dataset}{'+spelling' if args.spelling_windows else ''}.frames.npy")
+    frames_path = Path("data/datasets") / (f"{args.dataset}{'+spelling' if args.spelling_windows else ''}.frames.npy")
     if not (isinstance(frames, np.memmap) and Path(frames.filename).resolve() == frames_path.resolve()):
         np.save(frames_path, frames)
     del frames
     names = sorted(set(labels.tolist()))
     cls = {n: i for i, n in enumerate(names)}
-    y_all = np.array([cls[l] for l in labels])
+    y_all = np.array([cls[lab] for lab in labels])
     tr = np.where(split == "train")[0]
     te = np.where(split == "test")[0]
     print(f"{len(names)} signs, {len(tr):,} train / {len(te):,} test clips, face points: {use_face}")
 
     loader_kw = dict(num_workers=args.workers, persistent_workers=args.workers > 0)
-    train_ds = ClipDataset(frames_path, offsets, tr, y_all[tr], aspect, use_face, True, args.seed, args.piece_rate,
-                           strength=args.aug)
+    train_ds = ClipDataset(
+        frames_path, offsets, tr, y_all[tr], aspect, use_face, True, args.seed, args.piece_rate, strength=args.aug
+    )
     test_ds = ClipDataset(frames_path, offsets, te, y_all[te], aspect, use_face, False)
     shifted_ds = ClipDataset(frames_path, offsets, te, y_all[te], aspect, use_face, False, shifted=True)
     train_dl = torch.utils.data.DataLoader(train_ds, batch_size=args.batch, shuffle=True, drop_last=True, **loader_kw)
@@ -380,8 +410,10 @@ def main() -> int:
         own = model.state_dict()
         keep = {k: v for k, v in start["state_dict"].items() if k in own and own[k].shape == v.shape}
         model.load_state_dict(keep, strict=False)
-        print(f"started from {args.init}: {len(keep)}/{len(own)} weight tensors reused "
-              f"(learned from {start.get('dataset', '?')})")
+        print(
+            f"started from {args.init}: {len(keep)}/{len(own)} weight tensors reused "
+            f"(learned from {start.get('dataset', '?')})"
+        )
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.05)
     steps = args.epochs * len(train_dl)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=args.lr, total_steps=steps, pct_start=0.1)
@@ -391,7 +423,7 @@ def main() -> int:
         model.eval()
         probs, ys = [], []
         with torch.no_grad():
-            for xb, yb in (dl or test_dl):
+            for xb, yb in dl or test_dl:  # noqa: F821 - deleted only after the last call
                 probs.append(torch.softmax(model(xb.to(dev)), 1).cpu().numpy())
                 ys.append(yb.numpy())
         return np.concatenate(probs), np.concatenate(ys)
@@ -447,13 +479,20 @@ def main() -> int:
     ckpt_dir.mkdir(parents=True, exist_ok=True)
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-    torch.save({"state_dict": {k: v.cpu() for k, v in model.state_dict().items()}, "labels": names,
-                "dim": args.dim, "layers": args.layers, "dataset": args.dataset,
-                "non_commercial": args.dataset in NON_COMMERCIAL or init_nc},
-               # a candidate (--out outside models/) keeps its checkpoint next to it; the live one stays put
-               Path(args.out).with_suffix(".pt")
-               if args.out and Path(args.out).resolve().parent != Path("models").resolve()
-               else ckpt_dir / ((Path(args.out).stem if args.out else f"{args.language}_signs") + ".pt"))
+    torch.save(
+        {
+            "state_dict": {k: v.cpu() for k, v in model.state_dict().items()},
+            "labels": names,
+            "dim": args.dim,
+            "layers": args.layers,
+            "dataset": args.dataset,
+            "non_commercial": args.dataset in NON_COMMERCIAL or init_nc,
+        },
+        # a candidate (--out outside models/) keeps its checkpoint next to it; the live one stays put
+        Path(args.out).with_suffix(".pt")
+        if args.out and Path(args.out).resolve().parent != Path("models").resolve()
+        else ckpt_dir / ((Path(args.out).stem if args.out else f"{args.language}_signs") + ".pt"),
+    )
     for t, m in by_threshold.items():
         print(f"  confidence >= {t}: right {m['precision']:.4f} of the time, answers {m['coverage']:.1%} of clips")
     worst = sorted(per_class.items(), key=lambda kv: kv[1])[:10]
@@ -486,7 +525,9 @@ def main() -> int:
     out.with_suffix(".json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     hp = Path("logs") / f"{args.language}_signs_history.json"
     hp.parent.mkdir(exist_ok=True)
-    hp.write_text(json.dumps({**hist, "model": f"{args.language}_signs", "test_top1": round(top1, 4)}), encoding="utf-8")
+    hp.write_text(
+        json.dumps({**hist, "model": f"{args.language}_signs", "test_top1": round(top1, 4)}), encoding="utf-8"
+    )
     print(f"Saved {out}")
     return 0
 

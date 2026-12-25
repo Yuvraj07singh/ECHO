@@ -44,9 +44,16 @@ def test_client_ip_from_edge_header_on_render():
 
 def test_public_rate_limit_behind_render():
     with _public(http_per_minute=10, client_ip_header="cf-connecting-ip") as client:
+
         def get(proxy):  # same visitor, a different Render proxy each time
-            return client.get("/api/languages", headers={
-                "cf-connecting-ip": "203.0.113.9", "x-forwarded-for": f"203.0.113.9, 172.70.0.{proxy}, 10.0.0.{proxy}"})
+            return client.get(
+                "/api/languages",
+                headers={
+                    "cf-connecting-ip": "203.0.113.9",
+                    "x-forwarded-for": f"203.0.113.9, 172.70.0.{proxy}, 10.0.0.{proxy}",
+                },
+            )
+
         assert 429 in [get(i).status_code for i in range(15)]
         assert client.get("/api/languages", headers={"cf-connecting-ip": "198.51.100.7"}).status_code == 200
 
@@ -120,8 +127,12 @@ def test_public_headers_and_no_api_docs():
         # A hostile Host header can't inject into the policy.
         evil = client.get("/", headers={"host": "x; script-src *"})
         assert "script-src *" not in evil.headers["content-security-policy"]
-        assert client.post("/api/csp-report", content=b"{}",
-                           headers={"content-type": "application/csp-report"}).status_code == 204
+        assert (
+            client.post(
+                "/api/csp-report", content=b"{}", headers={"content-type": "application/csp-report"}
+            ).status_code
+            == 204
+        )
 
 
 def test_public_ws_needs_origin_and_limits_sessions_per_visitor():

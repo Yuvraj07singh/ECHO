@@ -21,8 +21,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from echo.pipeline.sequence import SequenceModel, clip_features  # noqa: E402
 from train_sequence import augment_frames  # noqa: E402
+
+from echo.pipeline.sequence import SequenceModel, clip_features  # noqa: E402
 
 
 def main() -> int:
@@ -44,7 +45,7 @@ def main() -> int:
         for i in test:
             if str(lab[i]) not in index:
                 continue
-            clip = fr[off[i]:off[i + 1]].astype(np.float32)
+            clip = fr[off[i] : off[i + 1]].astype(np.float32)
             a = float(asp[i])
             if shifted:
                 clip = augment_frames(clip, a, np.random.default_rng(1_000 + int(i)), strength=1.0)
@@ -53,7 +54,7 @@ def main() -> int:
                 continue
             X.append(f)
             Y.append(index[str(lab[i])])
-        P = np.concatenate([m.predict_proba(np.stack(X[k:k + 256])) for k in range(0, len(X), 256)])
+        P = np.concatenate([m.predict_proba(np.stack(X[k : k + 256])) for k in range(0, len(X), 256)])
         Y = np.array(Y)
         top1 = float((P.argmax(1) == Y).mean())
         sure = P.max(1) >= 0.7

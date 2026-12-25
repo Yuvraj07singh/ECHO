@@ -76,7 +76,10 @@ PAGE_JS = r"""
 })()
 """
 
-CATCH_ERRORS = "window.__errs = []; window.addEventListener('error', (e) => window.__errs.push(String(e.message) + ' @ ' + String(e.error && e.error.stack || e.filename + ':' + e.lineno)));"
+CATCH_ERRORS = (
+    "window.__errs = []; window.addEventListener('error', (e) => window.__errs.push("
+    "String(e.message) + ' @ ' + String(e.error && e.error.stack || e.filename + ':' + e.lineno)));"
+)
 
 
 async def check_pages(call) -> int:
@@ -114,8 +117,9 @@ async def run() -> int:
             return 1
         await call("Page.navigate", {"url": "http://localhost:8000/talk"})
         await asyncio.sleep(4)
-        r = await call("Runtime.evaluate", {"expression": JS, "awaitPromise": True, "returnByValue": True,
-                                            "timeout": 120000})
+        r = await call(
+            "Runtime.evaluate", {"expression": JS, "awaitPromise": True, "returnByValue": True, "timeout": 120000}
+        )
         res = r.get("result", {})
         if "exceptionDetails" in res:
             print("JS error:", json.dumps(res["exceptionDetails"], indent=1)[:1500])
@@ -126,9 +130,18 @@ async def run() -> int:
 
 def main() -> int:
     profile = tempfile.mkdtemp(prefix="echo-chrome-")
-    args = [CHROME, "--headless=new", f"--remote-debugging-port={PORT}", f"--user-data-dir={profile}",
-            "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--enable-unsafe-swiftshader",
-            "--no-first-run", "--no-default-browser-check", "about:blank"]
+    args = [
+        CHROME,
+        "--headless=new",
+        f"--remote-debugging-port={PORT}",
+        f"--user-data-dir={profile}",
+        "--use-fake-ui-for-media-stream",
+        "--use-fake-device-for-media-stream",
+        "--enable-unsafe-swiftshader",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "about:blank",
+    ]
     if "--gpu" in sys.argv:
         args.insert(2, "--enable-gpu")
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -147,8 +160,9 @@ def main() -> int:
         except Exception:
             proc.kill()
         if os.name == "nt":
-            subprocess.call(["cmd", "/c", "rmdir", "/s", "/q", profile], stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL)
+            subprocess.call(
+                ["cmd", "/c", "rmdir", "/s", "/q", profile], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
 
 
 if __name__ == "__main__":

@@ -39,11 +39,12 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from echo.pipeline.sequence import active_span, clip_features, feature_dim  # noqa: E402
-from train_fingerspelling import LengthBatches, build_model, collate  # noqa: E402
+from train_fingerspelling import build_model  # noqa: E402
 from train_sequence import CREDITS, NON_COMMERCIAL, augment_frames  # noqa: E402
 
-MAX_FRAMES = 320          # ~10 s at 30 fps; the live reader uses shorter windows
+from echo.pipeline.sequence import active_span, clip_features, feature_dim  # noqa: E402
+
+MAX_FRAMES = 320  # ~10 s at 30 fps; the live reader uses shorter windows
 MAX_SIGNS = 6
 OTHER = {"include": "asl-signs", "asl-signs": "include", "asl-big": "include"}
 
@@ -62,6 +63,7 @@ def frames_file(name: str) -> tuple[Path, np.lib.npyio.NpzFile]:
 # ---------------------------------------------------------------------------
 # Making fluent sentences out of single signs
 # ---------------------------------------------------------------------------
+
 
 def _body(fr: np.ndarray, aspect: float):
     """Shoulder centre (x, y*aspect) and width, or None."""
@@ -95,7 +97,7 @@ def _signing_part(fr: np.ndarray, aspect: float, rng: np.random.Generator) -> np
     span = active_span(fr, pad=0)
     if span is None:
         return fr[:0]
-    fr = fr[span[0]:span[1]]
+    fr = fr[span[0] : span[1]]
     body = _body(fr, aspect)
     if body is not None and len(fr) > 10:
         low = body[0][1] + 1.3 * body[1]  # below the chest = resting / on the way
@@ -112,7 +114,7 @@ def _signing_part(fr: np.ndarray, aspect: float, rng: np.random.Generator) -> np
     T = len(fr)
     if T > 12:
         cut = rng.uniform(0.0, 0.12, 2)
-        fr = fr[int(T * cut[0]): T - int(T * cut[1])]
+        fr = fr[int(T * cut[0]) : T - int(T * cut[1])]
     speed = rng.uniform(1.1, 1.9)
     n = max(6, int(round(len(fr) / speed)))
     if n < len(fr):
@@ -130,7 +132,7 @@ def _glide(a: np.ndarray, b: np.ndarray, n: int) -> np.ndarray:
         pa, pb = a[s] != 0 or a[s + 1] != 0, b[s] != 0 or b[s + 1] != 0
         if pa != pb:  # a part seen at only one end: show it only near that end
             keep = (w[:, 0] < 0.5) if pa else (w[:, 0] >= 0.5)
-            out[:, s:s + 3] = np.where(keep[:, None], (a if pa else b)[s:s + 3], 0.0)
+            out[:, s : s + 3] = np.where(keep[:, None], (a if pa else b)[s : s + 3], 0.0)
     return out.astype(np.float32)
 
 
@@ -146,7 +148,7 @@ def make_sentence(clips: list[np.ndarray], aspects: list[float], rng: np.random.
     ref = _body(clips[0], aspects[0])
     parts: list[np.ndarray] = []
     lead = int(rng.integers(0, 12))
-    for k, (fr, a) in enumerate(zip(clips, aspects)):
+    for fr, a in zip(clips, aspects):
         fr = _move_to(_signing_part(fr, a, rng), a, ref, ref_aspect)
         if not len(fr):
             continue
@@ -174,11 +176,27 @@ def make_sentence(clips: list[np.ndarray], aspects: list[float], rng: np.random.
 class SentenceDataset:
     """Random sentences from one signer's clips (made fresh every epoch)."""
 
-    def __init__(self, src, other, by_signer, y, n, aspect, use_face, train, seed=0, other_rate=0.3,
-                 real=None, real_rate=0.0, weak=None, weak_rate=0.0):
+    def __init__(
+        self,
+        src,
+        other,
+        by_signer,
+        y,
+        n,
+        aspect,
+        use_face,
+        train,
+        seed=0,
+        other_rate=0.3,
+        real=None,
+        real_rate=0.0,
+        weak=None,
+        weak_rate=0.0,
+    ):
         self.src_path, self.src_offsets = str(src[0]), src[1]
         self.oth_path, self.oth_offsets, self.oth_idx, self.oth_aspect = (
-            (str(other[0]), other[1], other[2], other[3]) if other else (None, None, None, None))
+            (str(other[0]), other[1], other[2], other[3]) if other else (None, None, None, None)
+        )
         self.by_signer, self.y, self.n = by_signer, y, n
         self.aspect, self.use_face, self.train = aspect, use_face, train
         self.seed, self.other_rate = seed, other_rate
@@ -218,7 +236,7 @@ class SentenceDataset:
                 self.weak_frames = np.load(str(self.weak[0]), mmap_mode="r")
             _, wo, widx, waspect, wbags = self.weak
             j = int(rng.choice(widx))
-            fr = np.asarray(self.weak_frames[wo[j]:wo[j + 1]], dtype=np.float32)
+            fr = np.asarray(self.weak_frames[wo[j] : wo[j + 1]], dtype=np.float32)
             a = float(waspect[j])
             fr = augment_frames(fr, a, rng, timing=True)
             if len(fr) > MAX_FRAMES:
@@ -229,7 +247,7 @@ class SentenceDataset:
                 self.real_frames = np.load(str(self.real[0]), mmap_mode="r")
             _, ro, ridx, raspect, rwords = self.real
             j = int(rng.choice(ridx))
-            fr = np.asarray(self.real_frames[ro[j]:ro[j + 1]], dtype=np.float32)
+            fr = np.asarray(self.real_frames[ro[j] : ro[j + 1]], dtype=np.float32)
             a = float(raspect[j])
             fr = augment_frames(fr, a, rng, timing=True)
             if len(fr) > MAX_FRAMES:
@@ -245,11 +263,11 @@ class SentenceDataset:
         clips, aspects, words = [], [], []
         for kind, i in items:
             if kind == "sign":
-                clips.append(np.asarray(self.src[self.src_offsets[i]:self.src_offsets[i + 1]], dtype=np.float32))
+                clips.append(np.asarray(self.src[self.src_offsets[i] : self.src_offsets[i + 1]], dtype=np.float32))
                 aspects.append(float(self.aspect[i]))
                 words.append(int(self.y[i]) + 1)  # 0 = CTC blank
             else:
-                clips.append(np.asarray(self.oth[self.oth_offsets[i]:self.oth_offsets[i + 1]], dtype=np.float32))
+                clips.append(np.asarray(self.oth[self.oth_offsets[i] : self.oth_offsets[i + 1]], dtype=np.float32))
                 aspects.append(float(self.oth_aspect[i]))
         fr = make_sentence(clips, aspects, rng)
         a = aspects[0]
@@ -318,7 +336,7 @@ class FastLoader:
         T = max(len(f) for f, _, _ in items)
         X = np.zeros((len(items), T, items[0][0].shape[1]), dtype=np.float32)
         for n, (f, _, _) in enumerate(items):
-            X[n, :len(f)] = f
+            X[n, : len(f)] = f
         L = torch.tensor([len(f) for f, _, _ in items])
         K = torch.tensor([k for _, _, k in items])
         Y = torch.tensor([w for _, ws, k in items if k == 0 for w in ws], dtype=torch.long)
@@ -334,7 +352,7 @@ class FastLoader:
         from collections import deque
 
         ks = list(range(len(self.ds)))
-        chunks = [ks[i:i + self.batch] for i in range(0, len(ks), self.batch)]
+        chunks = [ks[i : i + self.batch] for i in range(0, len(ks), self.batch)]
         if self.drop_last and chunks and len(chunks[-1]) < self.batch:
             chunks.pop()
         if self.pool is None:
@@ -368,6 +386,7 @@ class FastLoader:
 
 # ---------------------------------------------------------------------------
 
+
 def greedy_words(logp: np.ndarray) -> list[int]:
     best = logp.argmax(axis=1)
     out, last = [], 0
@@ -396,26 +415,45 @@ def main() -> int:
     ap.add_argument("--per-epoch", type=int, default=20000, help="sentences made per epoch")
     ap.add_argument("--batch", type=int, default=48)
     ap.add_argument("--workers", type=int, default=8, help="torch-free data workers (~0.3 GB each)")
-    ap.add_argument("--no-amp", dest="amp", action="store_false",
-                    help="train in float32 (default: bf16 mixed precision on the GPU, CTC loss in float32)")
+    ap.add_argument(
+        "--no-amp",
+        dest="amp",
+        action="store_false",
+        help="train in float32 (default: bf16 mixed precision on the GPU, CTC loss in float32)",
+    )
     ap.add_argument("--dim", type=int, default=192)
     ap.add_argument("--layers", type=int, default=4)
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--other-rate", type=float, default=0.3, help="share of sentences with an unknown sign")
     ap.add_argument("--test-sentences", type=int, default=1500)
-    ap.add_argument("--real", default="", help="real continuous sentences, e.g. data/datasets/isl-csltr.npz "
-                                                "(its 'train' split; their words join the vocabulary)")
+    ap.add_argument(
+        "--real",
+        default="",
+        help="real continuous sentences, e.g. data/datasets/isl-csltr.npz "
+        "(its 'train' split; their words join the vocabulary)",
+    )
     ap.add_argument("--real-rate", type=float, default=0.35, help="share of training sentences that are real")
-    ap.add_argument("--weak", default="", help="weakly labelled real sentences (English text only), e.g. "
-                    "data/datasets/isign.npz: learns which known words occur, not their order")
+    ap.add_argument(
+        "--weak",
+        default="",
+        help="weakly labelled real sentences (English text only), e.g. "
+        "data/datasets/isign.npz: learns which known words occur, not their order",
+    )
     ap.add_argument("--weak-rate", type=float, default=0.3, help="share of training items from --weak")
-    ap.add_argument("--neg-weight", type=float, default=0.2,
-                    help="weak: weight of 'this known word is NOT in the sentence' (noisy: synonyms)")
+    ap.add_argument(
+        "--neg-weight",
+        type=float,
+        default=0.2,
+        help="weak: weight of 'this known word is NOT in the sentence' (noisy: synonyms)",
+    )
     ap.add_argument("--out", default="", help="default models/<language>_continuous.onnx")
-    ap.add_argument("--init", default="",
-                    help="start from this checkpoint (e.g. data/checkpoints/asl_continuous.pt): weights whose "
-                         "shape matches are reused, the output layer starts fresh (transfer learning)")
+    ap.add_argument(
+        "--init",
+        default="",
+        help="start from this checkpoint (e.g. data/checkpoints/asl_continuous.pt): weights whose "
+        "shape matches are reused, the output layer starts fresh (transfer learning)",
+    )
     args = ap.parse_args()
 
     import torch
@@ -451,25 +489,54 @@ def main() -> int:
                     names.append(w)
         rwords = [[cls[w] + 1 for w in str(g).split() if w in cls] for g in rd["gloss"]]
         real = (rp, rd["offsets"], ridx, rd["aspect"], rwords)
-        print(f"+ {len(ridx)} real continuous sentences from {args.real} at rate {args.real_rate}; "
-              f"vocabulary now {len(names)} signs")
+        print(
+            f"+ {len(ridx)} real continuous sentences from {args.real} at rate {args.real_rate}; "
+            f"vocabulary now {len(names)} signs"
+        )
     weak = None
     if args.weak:
         import re as _re
+
         wp, wd = frames_file(Path(args.weak).stem)
         lookup = {}
         for w, i in cls.items():
             k = w.lower().replace("_", " ").strip()
             if k and not k.startswith("__"):
                 lookup[k] = i + 1
-        stop = set("the a an to in of that on it this is are was were and or for at by as from be with".split())
+        stop = set(
+            [
+                "the",
+                "a",
+                "an",
+                "to",
+                "in",
+                "of",
+                "that",
+                "on",
+                "it",
+                "this",
+                "is",
+                "are",
+                "was",
+                "were",
+                "and",
+                "or",
+                "for",
+                "at",
+                "by",
+                "as",
+                "from",
+                "be",
+                "with",
+            ]
+        )
         bags, keep_w = [], []
         for j, text in enumerate(wd["labels"].tolist()):
             toks = _re.findall(r"[a-z]+", str(text).lower())
             found = set()
             for n in (2, 1):
                 for t in range(len(toks) - n + 1):
-                    g = " ".join(toks[t:t + n])
+                    g = " ".join(toks[t : t + n])
                     if n == 1 and g in stop:
                         continue
                     for cand in (g, g[:-1] if g.endswith("s") else None, g[:-2] if g.endswith("es") else None):
@@ -480,22 +547,40 @@ def main() -> int:
             if found:
                 keep_w.append(j)
         weak = (wp, wd["offsets"], np.array(keep_w), wd["aspect"], bags)
-        print(f"+ {len(keep_w):,} weakly labelled real sentences from {args.weak} (of {len(bags):,}; "
-              f"{sum(len(b) for b in bags):,} known-word mentions) at rate {args.weak_rate}", flush=True)
+        print(
+            f"+ {len(keep_w):,} weakly labelled real sentences from {args.weak} (of {len(bags):,}; "
+            f"{sum(len(b) for b in bags):,} known-word mentions) at rate {args.weak_rate}",
+            flush=True,
+        )
     other = None
     if args.other_rate > 0 and (Path("data/datasets") / f"{OTHER[args.dataset]}.npz").exists():
         op, od = frames_file(OTHER[args.dataset])
         oidx = np.where(od["split"] == "train")[0]
         other = (op, od["offsets"], oidx, od["aspect"])
-    print(f"{len(names)} signs; train signers {len(tr_g)}, test signers {len(te_g)} (never seen); "
-          f"unknown signs from {OTHER[args.dataset] if other else 'nothing'}; face points: {use_face}")
+    print(
+        f"{len(names)} signs; train signers {len(tr_g)}, test signers {len(te_g)} (never seen); "
+        f"unknown signs from {OTHER[args.dataset] if other else 'nothing'}; face points: {use_face}"
+    )
 
-
-    train_ds = SentenceDataset((src_path, offsets), other, tr_g, y, args.per_epoch, aspect, use_face, True,
-                               args.seed, args.other_rate, real=real, real_rate=args.real_rate,
-                               weak=weak, weak_rate=args.weak_rate if weak else 0.0)
-    test_ds = SentenceDataset((src_path, offsets), other, te_g, y, args.test_sentences, aspect, use_face, False,
-                              999, args.other_rate)
+    train_ds = SentenceDataset(
+        (src_path, offsets),
+        other,
+        tr_g,
+        y,
+        args.per_epoch,
+        aspect,
+        use_face,
+        True,
+        args.seed,
+        args.other_rate,
+        real=real,
+        real_rate=args.real_rate,
+        weak=weak,
+        weak_rate=args.weak_rate if weak else 0.0,
+    )
+    test_ds = SentenceDataset(
+        (src_path, offsets), other, te_g, y, args.test_sentences, aspect, use_face, False, 999, args.other_rate
+    )
     # Sentences are made fresh, so batch by a rough length bucket instead of exact lengths.
     FastLoader.n_classes = len(names)
     train_dl = FastLoader(train_ds, args.batch, args.workers, drop_last=True)
@@ -505,6 +590,7 @@ def main() -> int:
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"training on: {torch.cuda.get_device_name(0) if dev.type == 'cuda' else 'CPU'}")
     import train_fingerspelling as tf
+
     tf.MAX_FRAMES = MAX_FRAMES
     model = build_model(feature_dim(), len(names), args.dim, args.layers).to(dev)
     print(f"model: {sum(p.numel() for p in model.parameters()) / 1e6:.2f}M parameters")
@@ -527,11 +613,11 @@ def main() -> int:
         edits = total = exact = n = 0
         examples = []
         with torch.no_grad():
-            for X, L, Y, YL, K, _B in dl:
+            for X, L, Y, YL, _K, _B in dl:
                 logp = model(X.to(dev), L.to(dev)).cpu().numpy()
                 pos = 0
                 for b, yl in enumerate(YL.tolist()):
-                    ref = [k - 1 for k in Y[pos:pos + yl].tolist()]
+                    ref = [k - 1 for k in Y[pos : pos + yl].tolist()]
                     pos += yl
                     hyp = greedy_words(logp[b, : int(L[b]) // 2])
                     edits += edit_distance(hyp, ref)
@@ -539,8 +625,12 @@ def main() -> int:
                     exact += hyp == ref
                     n += 1
                     if len(examples) < show:
-                        examples.append((" ".join(names[i] for i in ref) or "(unknown sign only)",
-                                         " ".join(names[i] for i in hyp) or "(nothing)"))
+                        examples.append(
+                            (
+                                " ".join(names[i] for i in ref) or "(unknown sign only)",
+                                " ".join(names[i] for i in hyp) or "(nothing)",
+                            )
+                        )
         return edits / max(1, total), exact / max(1, n), examples
 
     hist = {"train_loss": [], "test_wer": []}
@@ -581,22 +671,37 @@ def main() -> int:
         hist["test_wer"].append(round(wer, 4))
         if wer < best:
             best, best_state = wer, {k: v.clone() for k, v in model.state_dict().items()}
-        print(f"epoch {ep + 1:3d}  loss {tot / cnt:.3f}  word error {wer:.3f}  exact {exact:.3f}  "
-              f"({time.time() - t0:.0f}s)  e.g. {ex[0][0]!r} -> {ex[0][1]!r}", flush=True)
+        print(
+            f"epoch {ep + 1:3d}  loss {tot / cnt:.3f}  word error {wer:.3f}  exact {exact:.3f}  "
+            f"({time.time() - t0:.0f}s)  e.g. {ex[0][0]!r} -> {ex[0][1]!r}",
+            flush=True,
+        )
 
     model.load_state_dict(best_state)
     # A candidate (--out somewhere else) keeps its checkpoint next to it, so the live checkpoint (the base
     # for personal adaptation) always matches the live model.
-    ckpt = (Path(args.out).with_suffix(".pt") if args.out else
-            Path("data/checkpoints") / f"{args.language}_continuous.pt")
+    ckpt = (
+        Path(args.out).with_suffix(".pt") if args.out else Path("data/checkpoints") / f"{args.language}_continuous.pt"
+    )
     ckpt.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({"state_dict": best_state, "labels": names, "dim": args.dim, "layers": args.layers,
-                "dataset": args.dataset, "non_commercial": args.dataset in NON_COMMERCIAL or init_nc or bool(args.weak)}, ckpt)
+    torch.save(
+        {
+            "state_dict": best_state,
+            "labels": names,
+            "dim": args.dim,
+            "layers": args.layers,
+            "dataset": args.dataset,
+            "non_commercial": args.dataset in NON_COMMERCIAL or init_nc or bool(args.weak),
+        },
+        ckpt,
+    )
     train_dl.close()
     final_dl = test_dl  # the same cached test sentences
     wer, exact, ex = evaluate(final_dl, show=12)
-    print(f"\nTEST (signers never seen, new person/camera): word error rate {wer:.3f}, "
-          f"whole sentence right {exact:.3f} on {len(test_ds):,} sentences")
+    print(
+        f"\nTEST (signers never seen, new person/camera): word error rate {wer:.3f}, "
+        f"whole sentence right {exact:.3f} on {len(test_ds):,} sentences"
+    )
     for ref, hyp in ex:
         print(f"  {ref:45} -> {hyp}")
 
@@ -604,8 +709,14 @@ def main() -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     model = model.cpu().eval()
     torch.onnx.export(
-        model, (torch.zeros(1, 120, feature_dim()),), str(out), input_names=["x"], output_names=["logp"],
-        dynamic_axes={"x": {0: "n", 1: "t"}, "logp": {0: "n", 1: "t2"}}, opset_version=17, dynamo=False,
+        model,
+        (torch.zeros(1, 120, feature_dim()),),
+        str(out),
+        input_names=["x"],
+        output_names=["logp"],
+        dynamic_axes={"x": {0: "n", 1: "t"}, "logp": {0: "n", 1: "t2"}},
+        opset_version=17,
+        dynamo=False,
     )
     import onnxruntime as ort
 
@@ -617,18 +728,29 @@ def main() -> int:
         got = sess.run(None, {"x": xt.numpy()})[0]
         assert got.shape == ref.shape and np.abs(got - ref).max() < 1e-3, (T, got.shape, ref.shape)
     meta = {
-        "labels": names, "language": args.language, "dataset": args.dataset,
-        "credit": CREDITS.get(args.dataset, ""), "non_commercial": args.dataset in NON_COMMERCIAL or init_nc or bool(args.weak),
-        "use_face": use_face, "max_frames": MAX_FRAMES,
-        "feature_dim": feature_dim(), "time_step": 2,
-        "test_word_error_rate": round(wer, 4), "test_sentences_exact": round(exact, 4),
-        "test_sentences": len(test_ds), "test_is_unseen_signers": True,
+        "labels": names,
+        "language": args.language,
+        "dataset": args.dataset,
+        "credit": CREDITS.get(args.dataset, ""),
+        "non_commercial": args.dataset in NON_COMMERCIAL or init_nc or bool(args.weak),
+        "use_face": use_face,
+        "max_frames": MAX_FRAMES,
+        "feature_dim": feature_dim(),
+        "time_step": 2,
+        "test_word_error_rate": round(wer, 4),
+        "test_sentences_exact": round(exact, 4),
+        "test_sentences": len(test_ds),
+        "test_is_unseen_signers": True,
         "training": "sentences stitched from single-sign clips (co-articulation, new person/camera, "
-                    "unknown signs from the other sign language)"
-                    + (f" + real continuous sentences from {args.real}" if args.real else "")
-                    + (f" + weakly labelled real sentences from {args.weak} (words present, from English text)"
-                       if args.weak else ""),
-        "history": hist, "trained_at": time.strftime("%Y-%m-%d %H:%M"),
+        "unknown signs from the other sign language)"
+        + (f" + real continuous sentences from {args.real}" if args.real else "")
+        + (
+            f" + weakly labelled real sentences from {args.weak} (words present, from English text)"
+            if args.weak
+            else ""
+        ),
+        "history": hist,
+        "trained_at": time.strftime("%Y-%m-%d %H:%M"),
         "pretrained_from": args.init or None,
     }
     out.with_suffix(".json").write_text(json.dumps(meta, indent=1), encoding="utf-8")

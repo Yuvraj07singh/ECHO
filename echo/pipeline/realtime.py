@@ -31,18 +31,18 @@ import threading
 import time
 from collections import deque
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import numpy as np
 
-from echo.pipeline.gesture_recognizer import DEFAULT_ASPECT, HELD_SIGNS, SignGestureRecognizer
+from echo.pipeline.continuous import ContinuousModel, ContinuousReader
 from echo.pipeline.expression import ExpressionReader, parse_face_vector
+from echo.pipeline.gesture_recognizer import DEFAULT_ASPECT, HELD_SIGNS, SignGestureRecognizer
+from echo.pipeline.letters import LettersModel
 from echo.pipeline.personal import EMBED_DIM, PersonalSigns, SessionSigns, clean_label, cut_signs, model_key
 from echo.pipeline.sentences import SentenceBuilder
 from echo.pipeline.sequence import SPELLING_LABEL, SequenceModel, SignSegmenter, clip_features
-from echo.pipeline.continuous import ContinuousModel, ContinuousReader
 from echo.pipeline.spelling import SpellingModel, plausible_spelling
-from echo.pipeline.letters import LettersModel
 
 logger = logging.getLogger(__name__)
 
@@ -148,7 +148,7 @@ _SEQ_JOIN_SECONDS = 0.8
 # between is read as one sign — with a higher bar, since it may be nothing.
 _SPAN_MIN_CONFIDENCE = 0.7
 _SPAN_MIN_MARGIN = 0.35
-_SPAN_MAX_FRAMES = 150   # ~5 s: longer than any one sign
+_SPAN_MAX_FRAMES = 150  # ~5 s: longer than any one sign
 _SPAN_MIN_FRAMES = 10
 # Fingerspelling (see echo.pipeline.spelling): a spelled stretch may run longer
 # than one sign; text is said when the reader is at least this sure.
@@ -162,7 +162,7 @@ _SPELL_MODE_MIN_CONFIDENCE = 0.3
 # frames where the tracker lost the hand mid-word.
 _SPELL_MODE_END_ABSENT = 15
 _SPELL_MIN_CONFIDENCE = 0.45
-_LETTERS_MIN_CONFIDENCE = 0.7   # ISL still letters (echo.pipeline.letters)
+_LETTERS_MIN_CONFIDENCE = 0.7  # ISL still letters (echo.pipeline.letters)
 # Spelling the sign model never flagged must be clearer, and two letters or more.
 _SPELL_UNFLAGGED_CONFIDENCE = 0.7
 # A moving sign equal to the one just said, with the hands up all along, is
@@ -228,9 +228,7 @@ class RealtimePipeline:
         # Sessions whose browser can't track hands send camera images and use
         # a server-side MediaPipe instance; those are expensive, so cap them.
         # 0 turns it off (public server: camera images never leave the visitor's device).
-        self._max_server_tracking = max(
-            0, min(self._max_sessions, int(api_cfg.get("max_server_tracking", 4)))
-        )
+        self._max_server_tracking = max(0, min(self._max_sessions, int(api_cfg.get("max_server_tracking", 4))))
         self._tracking_in_use = 0
 
         # ---- Model configuration ----
@@ -278,21 +276,26 @@ class RealtimePipeline:
                 self._continuous_models[lang] = cont
                 logger.info(
                     "%s continuous reader: %d signs, word error %.1f%% on unseen signers",
-                    lang.upper(), len(cont.labels), 100 * cont.meta.get("test_word_error_rate", 1.0),
+                    lang.upper(),
+                    len(cont.labels),
+                    100 * cont.meta.get("test_word_error_rate", 1.0),
                 )
             spell = SpellingModel.load(paths_cfg.get("model_dir", "models"), lang)
             if spell is not None:
                 self._spelling_models[lang] = spell
                 logger.info(
                     "%s fingerspelling reader: %.1f%% characters right for unseen signers",
-                    lang.upper(), 100 * spell.meta.get("test_char_accuracy", 0.0),
+                    lang.upper(),
+                    100 * spell.meta.get("test_char_accuracy", 0.0),
                 )
             seq_model = SequenceModel.load(paths_cfg.get("model_dir", "models"), lang)
             if seq_model is not None:
                 self._sequence_models[lang] = seq_model
                 logger.info(
                     "%s moving-sign model: %d signs, %.1f%% top-1 on held-out clips",
-                    lang.upper(), len(seq_model.labels), 100 * seq_model.meta.get("test_top1", 0.0),
+                    lang.upper(),
+                    len(seq_model.labels),
+                    100 * seq_model.meta.get("test_top1", 0.0),
                 )
         # A person's own recorded versions of signs (see echo.pipeline.personal).
         self._personal = PersonalSigns(custom_dir)
@@ -325,9 +328,7 @@ class RealtimePipeline:
 
         # ---- Translator ----
         self._translator = self._create_translator() if translate else None
-        self._default_targets: list[str] = (
-            list(self._translator.target_languages) if self._translator else []
-        )
+        self._default_targets: list[str] = list(self._translator.target_languages) if self._translator else []
 
         # ---- Extractor pool & session registry ----
         self._pool_lock = threading.Lock()
@@ -383,10 +384,14 @@ class RealtimePipeline:
         try:
             from echo.translation.translator import MultilingualTranslator
 
-            target_langs = (
-                self._config.get("translation", {}).get("target_langs")
-                or ["hi", "es", "fr", "de", "ja", "ar"]
-            )
+            target_langs = self._config.get("translation", {}).get("target_langs") or [
+                "hi",
+                "es",
+                "fr",
+                "de",
+                "ja",
+                "ar",
+            ]
             return MultilingualTranslator(target_languages=target_langs)
         except Exception as exc:
             logger.warning("MultilingualTranslator unavailable (%s)", exc)
@@ -476,9 +481,7 @@ class RealtimePipeline:
 
                 state_dict = checkpoint["model_state_dict"]
                 inferred_classes = (
-                    state_dict["fc3.weight"].shape[0]
-                    if "fc3.weight" in state_dict
-                    else self._num_classes
+                    state_dict["fc3.weight"].shape[0] if "fc3.weight" in state_dict else self._num_classes
                 )
                 self._num_classes = inferred_classes
                 hidden = self._config.get("model", {}).get("lstm_hidden", 256)
@@ -512,7 +515,7 @@ class RealtimePipeline:
         language: str | None = None,
         confidence_threshold: float | None = None,
         target_languages: list[str] | None = None,
-    ) -> "TranslationSession":
+    ) -> TranslationSession:
         """Create an isolated per-stream session.
 
         Raises :class:`SessionLimitError` when ``max_sessions`` are live.
@@ -546,9 +549,7 @@ class RealtimePipeline:
         """Reserve a server-side tracker for one session (bounded)."""
         with self._pool_lock:
             if self._tracking_in_use >= self._max_server_tracking:
-                raise TrackingBusyError(
-                    f"server-side hand tracking is at capacity ({self._max_server_tracking})"
-                )
+                raise TrackingBusyError(f"server-side hand tracking is at capacity ({self._max_server_tracking})")
             self._tracking_in_use += 1
         try:
             return self._acquire_extractor()
@@ -562,7 +563,7 @@ class RealtimePipeline:
             self._tracking_in_use = max(0, self._tracking_in_use - 1)
         self._release_extractor(extractor)
 
-    def _on_session_closed(self, session: "TranslationSession", extractor: Any) -> None:
+    def _on_session_closed(self, session: TranslationSession, extractor: Any) -> None:
         with self._pool_lock:
             self._sessions.discard(session)
         if extractor is not None:
@@ -577,7 +578,7 @@ class RealtimePipeline:
     def max_sessions(self) -> int:
         return self._max_sessions
 
-    def _get_default_session(self) -> "TranslationSession":
+    def _get_default_session(self) -> TranslationSession:
         if self._default_session is None or self._default_session.closed:
             self._default_session = self.create_session()
         return self._default_session
@@ -593,9 +594,7 @@ class RealtimePipeline:
     # Inference (shared, thread-safe)
     # ==================================================================
 
-    def _run_model_inference(
-        self, sequence: np.ndarray
-    ) -> tuple[Optional[str], float, list[dict[str, Any]]]:
+    def _run_model_inference(self, sequence: np.ndarray) -> tuple[str | None, float, list[dict[str, Any]]]:
         if self._onnx_session is not None:
             input_data = sequence[np.newaxis, ...].astype(np.float32)
             outputs = self._onnx_session.run(None, {self._onnx_input_name: input_data})
@@ -613,9 +612,7 @@ class RealtimePipeline:
 
         return None, 0.0, []
 
-    def _logits_to_prediction(
-        self, logits: np.ndarray
-    ) -> tuple[str, float, list[dict[str, Any]]]:
+    def _logits_to_prediction(self, logits: np.ndarray) -> tuple[str, float, list[dict[str, Any]]]:
         exp = np.exp(logits - np.max(logits))
         probs = exp / (exp.sum() + 1e-9)
         top_indices = np.argsort(probs)[::-1][:5]
@@ -637,9 +634,7 @@ class RealtimePipeline:
         # No target languages = no translation (not "every language").
         if not self._translator or not targets:
             return {}
-        return self._translator.translate(
-            text.replace("_", " "), non_blocking=True, target_languages=targets
-        )
+        return self._translator.translate(text.replace("_", " "), non_blocking=True, target_languages=targets)
 
     def _record_frame(self, latency_s: float, committed: bool) -> None:
         with self._stats_lock:
@@ -770,11 +765,11 @@ class RealtimePipeline:
             for w in seq.labels:
                 if w == SPELLING_LABEL:
                     continue
-                entries[w] = {"sign": w, "kind": "moving", "demo": w in demos,
-                              "accuracy": acc.get(w)}
+                entries[w] = {"sign": w, "kind": "moving", "demo": w in demos, "accuracy": acc.get(w)}
         for w in self._gesture_recognizer.get_vocabulary(lang):
-            entries.setdefault(w, {"sign": w, "kind": "shape", "accuracy": None,
-                                   "demo": self._shape_for(lang, w) in self._shape_demos})
+            entries.setdefault(
+                w, {"sign": w, "kind": "shape", "accuracy": None, "demo": self._shape_for(lang, w) in self._shape_demos}
+            )
         return {
             "language": lang,
             "signs": sorted(entries.values(), key=lambda e: e["sign"].lower()),
@@ -789,8 +784,7 @@ class RealtimePipeline:
         for shape, word in _SHAPE_SIGN.get(lang, {}).items():
             if word == sign:
                 return shape
-        return {"hello": "open_hand", "thank_you": "open_hand", "please": "open_hand",
-                "i_love_you": "ily"}.get(sign)
+        return {"hello": "open_hand", "thank_you": "open_hand", "please": "open_hand", "i_love_you": "ily"}.get(sign)
 
     def sign_demo(self, language: str, sign: str) -> np.ndarray | None:
         """(T, 63, 2) points of a real person making *sign*, or None.
@@ -925,9 +919,7 @@ class TranslationSession:
 
         self.language = _validate_sign_language(language)
         self.confidence_threshold = _validate_threshold(confidence_threshold)
-        self.target_languages = (
-            _validate_target_languages(target_languages) if target_languages else []
-        )
+        self.target_languages = _validate_target_languages(target_languages) if target_languages else []
 
         self._preprocessor = self._create_preprocessor(pipeline._feature_dim)
         self._buffer = self._create_buffer(pipeline._seq_len, pipeline._feature_dim)
@@ -950,8 +942,8 @@ class TranslationSession:
         self._span: list[np.ndarray] = []
         self._span_said = False
         self._span_absent = 0
-        self._spelling = False      # this raise of the hands looks like fingerspelling
-        self._hit_kind = "sign"     # what the last spoken thing was: sign / spelled
+        self._spelling = False  # this raise of the hands looks like fingerspelling
+        self._hit_kind = "sign"  # what the last spoken thing was: sign / spelled
         self._absent_run = 0
         self._hands_gone_since_commit = True
         self._shape_word: tuple[str, float] | None = None  # last hand-shape word said
@@ -1042,12 +1034,8 @@ class TranslationSession:
         if spell is not None and not isinstance(spell, bool):
             raise ValueError("spell must be true or false")
         lang = _validate_sign_language(sign_language) if sign_language is not None else None
-        targets = (
-            _validate_target_languages(target_languages) if target_languages is not None else None
-        )
-        thresh = (
-            _validate_threshold(confidence_threshold) if confidence_threshold is not None else None
-        )
+        targets = _validate_target_languages(target_languages) if target_languages is not None else None
+        thresh = _validate_threshold(confidence_threshold) if confidence_threshold is not None else None
         aspect = _validate_aspect(video_aspect) if video_aspect is not None else None
         with self._lock:
             if aspect is not None:
@@ -1225,17 +1213,13 @@ class TranslationSession:
                 if p._has_trained_model:
                     compute_vel = p._feature_dim == 378
                     try:
-                        features = self._preprocessor.process(
-                            raw_landmarks, compute_velocity=compute_vel
-                        )
+                        features = self._preprocessor.process(raw_landmarks, compute_velocity=compute_vel)
                     except TypeError:
                         features = self._preprocessor.process(raw_landmarks)
                     self._buffer.add_frame(features)
 
                 if p._has_trained_model and self._buffer.is_ready():
-                    pred_label, confidence, top_k = p._run_model_inference(
-                        self._buffer.get_sequence()
-                    )
+                    pred_label, confidence, top_k = p._run_model_inference(self._buffer.get_sequence())
                 else:
                     pred_label, confidence, top_k = p._gesture_recognizer.predict(
                         raw_landmarks, language=self.language, aspect=self.video_aspect
@@ -1246,8 +1230,7 @@ class TranslationSession:
                 # A word the moving-sign model knows is left to it: that model
                 # sees the whole sign, a still shape is only its first moment
                 # (THANK YOU starts as the open hand that would read HELLO).
-                if (sign and sign not in HELD_SIGNS and self._moving_vocab
-                        and _vocab_key(sign) in self._moving_vocab):
+                if sign and sign not in HELD_SIGNS and self._moving_vocab and _vocab_key(sign) in self._moving_vocab:
                     sign = None
                 # Hand shapes count only while the hand is still: a shape
                 # passed through mid-movement is part of a moving sign.
@@ -1347,9 +1330,14 @@ class TranslationSession:
                     words[-1]["sign"] = label  # fix the sentence being built, too
                 self._last_clip_emb = None  # one correction per sign
             return {
-                "type": "teach", "status": "done", "corrected": True, "label": label, "language": lang,
+                "type": "teach",
+                "status": "done",
+                "corrected": True,
+                "label": label,
+                "language": lang,
                 "known": label in self._known_labels(lang),
-                "model": model_key(model), "examples": examples,
+                "model": model_key(model),
+                "examples": examples,
                 "embedding": [round(float(x), 4) for x in emb],
             }
         if action == "forget":
@@ -1378,9 +1366,13 @@ class TranslationSession:
             return {"type": "teach", "status": "unavailable", "label": label}
         examples = self._mine.add(self.language, label, emb)
         return {
-            "type": "teach", "status": "done", "label": label, "language": self.language,
+            "type": "teach",
+            "status": "done",
+            "label": label,
+            "language": self.language,
             "known": label in self._known_labels(self.language),
-            "model": model_key(model), "examples": examples,
+            "model": model_key(model),
+            "examples": examples,
             "embedding": [round(float(x), 4) for x in emb[0]],
         }
 
@@ -1460,8 +1452,11 @@ class TranslationSession:
         if self._reader is None or self._reader_lang != self.language or self._reader.model is not model:
             detect = read = None
             seq = self._pipeline._sequence_models.get(self.language)
-            if (seq is not None and SPELLING_LABEL in seq.labels
-                    and self._pipeline._spelling_models.get(self.language) is not None):
+            if (
+                seq is not None
+                and SPELLING_LABEL in seq.labels
+                and self._pipeline._spelling_models.get(self.language) is not None
+            ):
                 spell_idx = seq.labels.index(SPELLING_LABEL)
 
                 def detect(frames: np.ndarray, aspect: float) -> float:
@@ -1488,14 +1483,17 @@ class TranslationSession:
                     return got
 
             self._reader = ContinuousReader(
-                model, min_confidence=float(model.meta.get("min_confidence", _FLUENT_MIN_CONFIDENCE)),
-                detect_spelling=detect, read_spelling=read)
+                model,
+                min_confidence=float(model.meta.get("min_confidence", _FLUENT_MIN_CONFIDENCE)),
+                detect_spelling=detect,
+                read_spelling=read,
+            )
             self._reader_lang = self.language
         return self._reader
 
     def _moving_sign(
         self, clip: np.ndarray | None, now: float, aspect: float, has_hands: bool
-    ) -> Optional[tuple[str, float, list[dict[str, Any]]]]:
+    ) -> tuple[str, float, list[dict[str, Any]]] | None:
         """Decide whether a moving sign should be spoken on this frame.
 
         ``clip`` is a piece just cut by the segmenter (or None).  Pieces that
@@ -1548,7 +1546,7 @@ class TranslationSession:
 
     def _span_sign(
         self, frame: np.ndarray, has_hands: bool, aspect: float
-    ) -> Optional[tuple[str, float, list[dict[str, Any]]]]:
+    ) -> tuple[str, float, list[dict[str, Any]]] | None:
         """Last chance for a sign the movement detector didn't catch whole.
 
         Collects frames while the hands are up.  When they drop (and nothing
@@ -1598,7 +1596,11 @@ class TranslationSession:
                 self._spell_buf = self._spell_buf[-_SPELL_MAX_FRAMES:]
                 self._spell_read_at = 0
             n = len(self._spell_buf)
-            if reader is not None and n >= _SPELL_LIVE_MIN_FRAMES and n - self._spell_read_at >= max(_SPELL_LIVE_EVERY, n // 20):
+            if (
+                reader is not None
+                and n >= _SPELL_LIVE_MIN_FRAMES
+                and n - self._spell_read_at >= max(_SPELL_LIVE_EVERY, n // 20)
+            ):
                 self._spell_read_at = n
                 read = reader(np.stack(self._spell_buf), aspect, True)
                 if read is not None:
@@ -1644,7 +1646,7 @@ class TranslationSession:
 
     def _read_spelling(
         self, clip: np.ndarray, aspect: float, need: float, min_chars: int
-    ) -> Optional[tuple[str, float, list[dict[str, Any]]]]:
+    ) -> tuple[str, float, list[dict[str, Any]]] | None:
         """Read a stretch of fingerspelling as text (None if unclear)."""
         model = self._pipeline._spelling_models.get(self.language)
         if model is None:
@@ -1664,9 +1666,12 @@ class TranslationSession:
         self._piece, self._piece_time, self._piece_said = clip, now, said
 
     def _classify_clip(
-        self, clip: np.ndarray, aspect: float, sure: bool = False,
+        self,
+        clip: np.ndarray,
+        aspect: float,
+        sure: bool = False,
         need: tuple[float, float] | None = None,
-    ) -> Optional[tuple[str, float, list[dict[str, Any]]]]:
+    ) -> tuple[str, float, list[dict[str, Any]]] | None:
         """Name a moving-sign clip, or None if the model isn't sure enough.
 
         ``sure`` asks for the higher bar used to speak a piece straight away.
@@ -1686,8 +1691,12 @@ class TranslationSession:
         vec = None if emb is None else emb[0]
         self._last_clip_emb, self._last_clip_lang = vec, self.language
         known = self._known_labels(self.language)
-        mine = self._mine.match(self.language, vec, similarity=need_mine, known=known) or self._pipeline._personal.match(
-            self.language, vec, similarity=need_mine,
+        mine = self._mine.match(
+            self.language, vec, similarity=need_mine, known=known
+        ) or self._pipeline._personal.match(
+            self.language,
+            vec,
+            similarity=need_mine,
         )
         if mine is not None:
             top_k = [{"label": mine.label, "confidence": round(mine.similarity, 4), "personal": True}]
@@ -1785,14 +1794,14 @@ class TranslationSession:
             extractor, self._extractor = self._extractor, None
         self._pipeline._on_session_closed(self, extractor)
 
-    def __enter__(self) -> "TranslationSession":
+    def __enter__(self) -> TranslationSession:
         return self
 
     def __exit__(self, *_: object) -> None:
         self.close()
 
 
-def _extract_hand_points_2d(raw_landmarks: Optional[np.ndarray]) -> list[dict[str, float]]:
+def _extract_hand_points_2d(raw_landmarks: np.ndarray | None) -> list[dict[str, float]]:
     """Convert the 42 hand landmarks (126 floats) into 2D {x, y} dicts."""
     if raw_landmarks is None or len(raw_landmarks) < 126:
         return []

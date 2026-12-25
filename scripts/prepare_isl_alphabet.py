@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import io
 import re
 import sys
 import zipfile
@@ -92,7 +91,7 @@ def from_images(zip_path: Path, letter_of, detector):
     with zipfile.ZipFile(zip_path) as z:
         names = sorted(n for n in z.namelist() if re.search(r"\.(jpe?g|png)$", n, re.I))
         if len(names) > MAX_PHOTOS:  # big sets are webcam bursts: near-identical neighbours
-            names = names[::-(-len(names) // MAX_PHOTOS)]
+            names = names[:: -(-len(names) // MAX_PHOTOS)]
         for i, name in enumerate(names):
             lab = letter_of(name)
             if lab is None:
@@ -105,8 +104,9 @@ def from_images(zip_path: Path, letter_of, detector):
                 s = 960 / max(h, w)
                 img = cv2.resize(img, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA)
                 h, w = img.shape[:2]
-            res = detector.detect(mp.Image(image_format=mp.ImageFormat.SRGB,
-                                           data=np.ascontiguousarray(img[:, :, ::-1])))
+            res = detector.detect(
+                mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(img[:, :, ::-1]))
+            )
             hands = [np.array([[p.x, p.y * h / w] for p in lm], np.float32) for lm in res.hand_landmarks]
             if hands:
                 p, pr = _order(hands)
@@ -125,10 +125,15 @@ def main() -> int:
 
     from mediapipe.tasks.python import BaseOptions, vision
 
-    detector = vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
-        base_options=BaseOptions(model_asset_path=str(ROOT / "models" / "mediapipe" / "hand_landmarker.task")),
-        running_mode=vision.RunningMode.IMAGE, num_hands=2,
-        min_hand_detection_confidence=0.3, min_hand_presence_confidence=0.3))
+    detector = vision.HandLandmarker.create_from_options(
+        vision.HandLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=str(ROOT / "models" / "mediapipe" / "hand_landmarker.task")),
+            running_mode=vision.RunningMode.IMAGE,
+            num_hands=2,
+            min_hand_detection_confidence=0.3,
+            min_hand_presence_confidence=0.3,
+        )
+    )
 
     def folder_letter(name: str):
         # the nearest folder named after one letter (some sets nest train/test folders)
@@ -152,8 +157,9 @@ def main() -> int:
                 got = from_images(zips[0], folder_letter, detector)
                 if got[2]:
                     cache.parent.mkdir(parents=True, exist_ok=True)
-                    np.savez_compressed(cache, points=np.stack(got[0]), present=np.stack(got[1]),
-                                        label=np.array(got[2]))
+                    np.savez_compressed(
+                        cache, points=np.stack(got[0]), present=np.stack(got[1]), label=np.array(got[2])
+                    )
             sources.append((name, got))
             print(f"{name}: {len(sources[-1][1][2])} photos with hands", flush=True)
 
@@ -163,8 +169,9 @@ def main() -> int:
         pres += pr
         labs += lab
         src += [name] * len(lab)
-    np.savez_compressed(args.out, points=np.stack(pts), present=np.stack(pres),
-                        label=np.array(labs), source=np.array(src))
+    np.savez_compressed(
+        args.out, points=np.stack(pts), present=np.stack(pres), label=np.array(labs), source=np.array(src)
+    )
     print(f"wrote {args.out}: {len(labs)} examples")
     return 0
 

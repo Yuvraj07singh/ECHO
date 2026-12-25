@@ -3,25 +3,24 @@ requires = ["setuptools>=68.0", "wheel>=0.41.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "echo"
-version = "0.1.0"
-description = "ECHO — End-to-end Continuous Holistic Observer for sign-language recognition and translation"
+name = "echo-sign"
+version = "0.4.0"
+description = "Real-time sign language translation in the browser: ASL and ISL to text and speech"
 readme = "README.md"
 license = {text = "MIT"}
-requires-python = ">=3.10"
+requires-python = ">=3.13"
 authors = [
-    {name = "ECHO Team"},
+    {name = "Yuvraj Singh Kaushik"},
 ]
-keywords = ["sign-language", "gesture-recognition", "mediapipe", "deep-learning", "translation"]
+keywords = ["sign-language", "asl", "isl", "accessibility", "mediapipe", "deep-learning", "translation"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
+    "Topic :: Adaptive Technologies",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
@@ -58,26 +57,39 @@ dev = [
     "pytest>=7.4.0",
     "pytest-cov>=4.1.0",
     "pytest-asyncio>=0.21.0",
-    "ruff>=0.1.0",
+    "ruff==0.17.8",
     "mypy>=1.7.0",
     "pre-commit>=3.5.0",
 ]
 
 [project.urls]
-Homepage = "https://github.com/echo-team/echo"
-Documentation = "https://echo-team.github.io/echo"
-Repository = "https://github.com/echo-team/echo"
-Issues = "https://github.com/echo-team/echo/issues"
+Homepage = "https://echo-sign.onrender.com"
+Documentation = "https://github.com/Yuvraj07singh/ECHO/tree/main/docs"
+Repository = "https://github.com/Yuvraj07singh/ECHO"
+Issues = "https://github.com/Yuvraj07singh/ECHO/issues"
+Changelog = "https://github.com/Yuvraj07singh/ECHO/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 include = ["echo*"]
 
 [tool.ruff]
 target-version = "py310"
-line-length = 100
+line-length = 120
+extend-exclude = ["web", "deploy", "data", "logs", "models"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "N", "UP", "B", "SIM"]
+ignore = [
+    "N803", "N806", "N812",        # array and size names follow ML convention (X, N, T, F)
+    "B905",                         # zip(): lengths are checked explicitly where they can differ
+    "SIM105", "SIM108", "SIM117",  # readability preferences, not defects
+]
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/*" = ["E402"]              # scripts add the project root to sys.path before importing echo
+
+[tool.ruff.lint.isort]
+known-first-party = ["echo"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -21,7 +21,7 @@ from __future__ import annotations
 import logging
 import os
 import re
-from typing import Any, Optional
+from typing import Any
 
 from echo.pipeline.expression import WH_SIGNS
 
@@ -45,7 +45,7 @@ def _is_letter(sign: str) -> bool:
     return len(sign) == 1 and sign.isalpha()
 
 
-def compose(words: list[dict[str, Any]], tail: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+def compose(words: list[dict[str, Any]], tail: dict[str, Any] | None = None) -> dict[str, Any]:
     """Rule-based English for a list of ``{"sign", "expression"}`` entries.
 
     ``tail`` is the face while the signer kept signing after their last
@@ -74,8 +74,7 @@ def compose(words: list[dict[str, Any]], tail: Optional[dict[str, Any]] = None) 
     exprs = [w.get("expression") or {} for w in words] + ([tail] if tail else [])
     question = None
     if any(e.get("question") == "wh" for e in exprs) or (
-        any(str(w.get("sign")) in WH_SIGNS for w in words)
-        and any(e.get("question") for e in exprs)
+        any(str(w.get("sign")) in WH_SIGNS for w in words) and any(e.get("question") for e in exprs)
     ):
         question = "wh"
     elif any(e.get("question") == "yesno" for e in exprs[-3:]):
@@ -113,17 +112,17 @@ class SentenceBuilder:
         self.words: list[dict[str, Any]] = []
         self._last_word_at = 0.0
         self._full = False
-        self._tail: Optional[dict[str, Any]] = None
+        self._tail: dict[str, Any] | None = None
         self._count = 0
 
-    def add(self, sign: str, expression: Optional[dict[str, Any]], now: float, kind: str = "sign") -> None:
+    def add(self, sign: str, expression: dict[str, Any] | None, now: float, kind: str = "sign") -> None:
         self.words.append({"sign": sign, "expression": expression, "kind": kind})
         self._tail = None
         self._last_word_at = now
         if len(self.words) >= MAX_WORDS:
             self._full = True  # finish on the next idle frame
 
-    def set_tail(self, expression: Optional[dict[str, Any]]) -> None:
+    def set_tail(self, expression: dict[str, Any] | None) -> None:
         """The face during signing that came after the last recognised word."""
         if self.words and expression:
             self._tail = expression
@@ -185,7 +184,7 @@ class SentenceRewriter:
             logger.warning("AI sentences disabled: %s", exc)
             self.enabled = False
 
-    async def rewrite(self, sentence: dict[str, Any], language: str) -> Optional[str]:
+    async def rewrite(self, sentence: dict[str, Any], language: str) -> str | None:
         if not self.enabled or self._client is None or not sentence.get("words"):
             return None
         import anthropic

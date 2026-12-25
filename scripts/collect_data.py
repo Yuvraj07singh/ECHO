@@ -42,6 +42,7 @@ def main() -> None:
         print(f"Synthetic dataset generated: {res}")
     elif args.mode == "record":
         import cv2
+
         from echo.core.camera import CameraHandler
         from echo.core.landmark_extractor import LandmarkExtractor
         from echo.data.collector import DataCollector

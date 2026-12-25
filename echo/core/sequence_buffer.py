@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import threading
 from collections import deque
-from typing import Optional
 
 import numpy as np
 
@@ -40,7 +39,7 @@ class SequenceBuffer:
         self,
         max_length: int = 30,
         feature_dim: int = 189,
-        overlap: Optional[int] = None,
+        overlap: int | None = None,
     ) -> None:
         self.max_length = max_length
         self.feature_dim = feature_dim
@@ -93,9 +92,7 @@ class SequenceBuffer:
         """
         with self._lock:
             if len(self._buffer) < self.max_length:
-                raise RuntimeError(
-                    f"Buffer not ready: {len(self._buffer)}/{self.max_length} frames"
-                )
+                raise RuntimeError(f"Buffer not ready: {len(self._buffer)}/{self.max_length} frames")
             seq = np.stack(list(self._buffer))
             # Keep the last `overlap` frames for the next window
             keep = list(self._buffer)[-self.overlap :]

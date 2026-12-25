@@ -78,8 +78,11 @@ TARGETS = {
     "hf": {
         "out": "hf-space",
         "header": "# Echo on Hugging Face Spaces (Docker SDK)",
-        "env": {"ECHO_HOSTING": "Hugging Face Spaces", "ECHO_MAX_SESSIONS": "6",
-                "ECHO_FRAME_ANCESTORS": "https://huggingface.co"},
+        "env": {
+            "ECHO_HOSTING": "Hugging Face Spaces",
+            "ECHO_MAX_SESSIONS": "6",
+            "ECHO_FRAME_ANCESTORS": "https://huggingface.co",
+        },
         "port": "7860",
     },
 }
@@ -123,23 +126,26 @@ services:
     autoDeploy: true
 """
 
-DEPLOY_README = """\
+DEPLOY_README = (
+    """\
 # Echo: deploy build
 
 This branch is **generated** by `scripts/build_space.py` from the `main` branch: the server code,
 web pages and trained models, with a Dockerfile for Render's free web service (`render.yaml`).
 Don't edit it by hand; change `main` and rebuild.
 
-Source code and documentation: """ + SOURCE_URL + """
+Source code and documentation: """
+    + SOURCE_URL
+    + """
 
 Some models learned from datasets licensed for **non-commercial use only** (ASL Citizen, WLASL);
 Echo is free and non-commercial. Code: MIT.
 """
+)
 
 CARD = """\
 ---
 title: Echo — Sign Language to Speech
-emoji: 🤟
 colorFrom: gray
 colorTo: red
 sdk: docker
@@ -207,13 +213,21 @@ def check(out: Path) -> int:
     files = [p for p in out.rglob("*") if p.is_file() and ".git" not in p.relative_to(out).parts]
     size = sum(p.stat().st_size for p in files)
     print(f"{len(files)} files, {size / 1e6:.0f} MB in {out}")
-    bad = [p for p in files if p.relative_to(out).parts[0] in {"data", "logs"}  # echo/data is code, fine
-           or any(part in {"checkpoints", "custom", "community"} for part in p.relative_to(out).parts[:-1])
-           or p.suffix in {".pt", ".pth", ".pkl", ".env", ".key"} or p.name in {"kaggle.json", "token"}]
+    bad = [
+        p
+        for p in files
+        if p.relative_to(out).parts[0] in {"data", "logs"}  # echo/data is code, fine
+        or any(part in {"checkpoints", "custom", "community"} for part in p.relative_to(out).parts[:-1])
+        or p.suffix in {".pt", ".pth", ".pkl", ".env", ".key"}
+        or p.name in {"kaggle.json", "token"}
+    ]
     for p in bad:
         print("  NOT ALLOWED:", p.relative_to(out))
-    nc = [p.name for p in (out / "models").glob("*.json")
-          if json.loads(p.read_text(encoding="utf-8")).get("non_commercial")]
+    nc = [
+        p.name
+        for p in (out / "models").glob("*.json")
+        if json.loads(p.read_text(encoding="utf-8")).get("non_commercial")
+    ]
     print("non-commercial models (credited on /about):", ", ".join(nc) or "none")
     for p in sorted(out.iterdir()):
         if p.name != ".git":

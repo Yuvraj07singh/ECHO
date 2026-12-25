@@ -32,20 +32,21 @@ from train_fingerspelling import edit_distance  # noqa: E402
 def letter_frames(pose, present, body, aspect, last, rng, hold):
     """One held letter as Echo frames: the photo's hands placed in front of the chest."""
     centre, sw = body
-    pts = pose[present]                                     # (h, 21, 2) isotropic, photo space
+    pts = pose[present]  # (h, 21, 2) isotropic, photo space
     palm = np.linalg.norm(pts[:, [5, 9, 13, 17]] - pts[:, :1], axis=-1).mean()
     s = rng.uniform(0.22, 0.3) * sw / max(palm, 1e-4)
     mid = pts.reshape(-1, 2).mean(0)
     target = centre + np.array([rng.uniform(-0.15, 0.15) * sw, rng.uniform(0.45, 0.8) * sw])
     out = []
-    for t in range(hold):
+    for _ in range(hold):
         f = last.copy()
         f[:126] = 0.0
         for k, h in enumerate(pts):
             xy = (h - mid) * s + target + rng.normal(0, 0.004 * sw, h.shape)
             slot = 63 if k == 0 else 0
-            f[slot:slot + 63] = np.concatenate([np.stack([xy[:, 0], xy[:, 1] / aspect], 1),
-                                                np.zeros((21, 1))], 1).reshape(-1)
+            f[slot : slot + 63] = np.concatenate(
+                [np.stack([xy[:, 0], xy[:, 1] / aspect], 1), np.zeros((21, 1))], 1
+            ).reshape(-1)
         out.append(f)
     return np.array(out, np.float32)
 
@@ -64,8 +65,9 @@ def main() -> int:
     from echo.pipeline.realtime import RealtimePipeline
 
     clock = {"now": 1000.0}
-    rt.time = types.SimpleNamespace(monotonic=lambda: clock["now"], perf_counter=real_time.perf_counter,
-                                    time=real_time.time, sleep=real_time.sleep)
+    rt.time = types.SimpleNamespace(
+        monotonic=lambda: clock["now"], perf_counter=real_time.perf_counter, time=real_time.time, sleep=real_time.sleep
+    )
     pipe = RealtimePipeline(model_path=None, config={"paths": {"model_dir": args.models}}, translate=False)
     if args.letters:
         pipe._letters_models["isl"] = LettersModel(args.letters)
@@ -97,11 +99,17 @@ def main() -> int:
     for k in range(args.streams):
         before = [int(i) for i in rng.choice(s_idx, int(rng.integers(1, 4)))]
         after = [int(i) for i in rng.choice(s_idx, int(rng.integers(0, 3)))]
-        clips = [np.asarray(s_frames[sd["offsets"][i]:sd["offsets"][i + 1]], dtype=np.float32) for i in before + after]
+        clips = [
+            np.asarray(s_frames[sd["offsets"][i] : sd["offsets"][i + 1]], dtype=np.float32) for i in before + after
+        ]
         aspects = [float(sd["aspect"][i]) for i in before + after]
         a = aspects[0]
-        part1 = make_sentence(clips[:len(before)], aspects[:len(before)], rng)
-        part2 = make_sentence(clips[len(before):], aspects[len(before):], rng) if after else np.zeros((0, 189), np.float32)
+        part1 = make_sentence(clips[: len(before)], aspects[: len(before)], rng)
+        part2 = (
+            make_sentence(clips[len(before) :], aspects[len(before) :], rng)
+            if after
+            else np.zeros((0, 189), np.float32)
+        )
         name = None
         parts = [part1]
         if k % 2 == 0 and len(part1):
@@ -142,8 +150,14 @@ def main() -> int:
         elif spelled:
             invented += 1
         if len(examples) < 12:
-            examples.append((" ".join(ref[:len(before)]) + (f" [{name.upper()}] " if name else " ")
-                             + " ".join(ref[len(before):]), " ".join(said) + (f" [{' '.join(spelled)}]" if spelled else "")))
+            examples.append(
+                (
+                    " ".join(ref[: len(before)])
+                    + (f" [{name.upper()}] " if name else " ")
+                    + " ".join(ref[len(before) :]),
+                    " ".join(said) + (f" [{' '.join(spelled)}]" if spelled else ""),
+                )
+            )
     report = {
         "streams": args.streams,
         "letters_from": args.source,

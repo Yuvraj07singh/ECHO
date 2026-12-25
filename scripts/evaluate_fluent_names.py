@@ -42,8 +42,9 @@ def main() -> int:
     from echo.pipeline.realtime import RealtimePipeline
 
     clock = {"now": 1000.0}
-    rt.time = types.SimpleNamespace(monotonic=lambda: clock["now"], perf_counter=real_time.perf_counter,
-                                    time=real_time.time, sleep=real_time.sleep)
+    rt.time = types.SimpleNamespace(
+        monotonic=lambda: clock["now"], perf_counter=real_time.perf_counter, time=real_time.time, sleep=real_time.sleep
+    )
     pipe = RealtimePipeline(model_path=None, config={"paths": {"model_dir": args.models}}, translate=False)
     vocab = set(pipe._continuous_models["asl"].labels)
 
@@ -52,8 +53,11 @@ def main() -> int:
     s_idx = [i for i in np.where(sd["split"] == "test")[0] if str(sd["labels"][i]) in vocab]
     fp, fd = frames_file("asl-fingerspelling")
     f_frames = np.load(fp, mmap_mode="r")
-    names = [i for i in np.where(fd["split"] == "test")[0]
-             if re.fullmatch(r"[a-z ]{3,16}", str(fd["labels"][i])) and 20 <= fd["offsets"][i + 1] - fd["offsets"][i] <= 240]
+    names = [
+        i
+        for i in np.where(fd["split"] == "test")[0]
+        if re.fullmatch(r"[a-z ]{3,16}", str(fd["labels"][i])) and 20 <= fd["offsets"][i + 1] - fd["offsets"][i] <= 240
+    ]
     print(f"{len(s_idx)} test sign clips, {len(names)} test spelled words (3-10 letters), unseen signers")
 
     rng = np.random.default_rng(5)
@@ -66,15 +70,21 @@ def main() -> int:
     for k in range(args.streams):
         before = [int(i) for i in rng.choice(s_idx, int(rng.integers(1, 4)))]
         after = [int(i) for i in rng.choice(s_idx, int(rng.integers(0, 3)))]
-        clips = [np.asarray(s_frames[sd["offsets"][i]:sd["offsets"][i + 1]], dtype=np.float32) for i in before + after]
+        clips = [
+            np.asarray(s_frames[sd["offsets"][i] : sd["offsets"][i + 1]], dtype=np.float32) for i in before + after
+        ]
         aspects = [float(sd["aspect"][i]) for i in before + after]
         a = aspects[0]
-        part1 = make_sentence(clips[:len(before)], aspects[:len(before)], rng)
-        part2 = make_sentence(clips[len(before):], aspects[len(before):], rng) if after else np.zeros((0, 189), np.float32)
+        part1 = make_sentence(clips[: len(before)], aspects[: len(before)], rng)
+        part2 = (
+            make_sentence(clips[len(before) :], aspects[len(before) :], rng)
+            if after
+            else np.zeros((0, 189), np.float32)
+        )
         spell = None
         if k % 2 == 0:
             j = int(rng.choice(names))
-            raw = np.asarray(f_frames[fd["offsets"][j]:fd["offsets"][j + 1]], dtype=np.float32)
+            raw = np.asarray(f_frames[fd["offsets"][j] : fd["offsets"][j + 1]], dtype=np.float32)
             body = _body(clips[0], a)
             spell = (str(fd["labels"][j]), _move_to(raw, float(fd["aspect"][j]), body, a))
         parts = [part1]
@@ -106,8 +116,14 @@ def main() -> int:
         elif spelled:
             invented += 1
         if len(examples) < 12:
-            examples.append((" ".join(ref[:len(before)]) + (f" [{spell[0].upper()}] " if spell else " ")
-                             + " ".join(ref[len(before):]), " ".join(said) + (f" [{' '.join(spelled)}]" if spelled else "")))
+            examples.append(
+                (
+                    " ".join(ref[: len(before)])
+                    + (f" [{spell[0].upper()}] " if spell else " ")
+                    + " ".join(ref[len(before) :]),
+                    " ".join(said) + (f" [{' '.join(spelled)}]" if spelled else ""),
+                )
+            )
     report = {
         "streams": args.streams,
         "sign_words_caught": round(words_match / max(1, words_ref), 4),

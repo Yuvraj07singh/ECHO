@@ -40,8 +40,9 @@ def main() -> int:
     embs, keep = [], []
     batch, idx = [], []
     for i in range(len(labels)):
-        f = clip_features(np.asarray(frames[off[i]:off[i + 1]], dtype=np.float32), float(aspect[i]),
-                          use_face=model.use_face)
+        f = clip_features(
+            np.asarray(frames[off[i] : off[i + 1]], dtype=np.float32), float(aspect[i]), use_face=model.use_face
+        )
         if f is None:
             continue
         batch.append(f)
@@ -79,12 +80,20 @@ def main() -> int:
     in_vocab = set(model.labels)
     known = np.array([lab[k] in in_vocab for k in t])
     report = {
-        "dataset": "CISLR (IIT Kanpur, EMNLP 2022; AFL-3.0)", "words": len(words), "clips_used": int(len(keep)),
-        "test_clips": len(t), "one_shot_top1": round(top1, 4), "one_shot_top5": round(top5, 4),
-        "one_shot_top10": round(top10, 4), "paper_baseline_top1": 0.168,
-        "top1_words_echo_already_knows": round(float(np.mean(order[known, 0] == truth[known])), 4) if known.any() else None,
+        "dataset": "CISLR (IIT Kanpur, EMNLP 2022; AFL-3.0)",
+        "words": len(words),
+        "clips_used": int(len(keep)),
+        "test_clips": len(t),
+        "one_shot_top1": round(top1, 4),
+        "one_shot_top5": round(top5, 4),
+        "one_shot_top10": round(top10, 4),
+        "paper_baseline_top1": 0.168,
+        "top1_words_echo_already_knows": round(float(np.mean(order[known, 0] == truth[known])), 4)
+        if known.any()
+        else None,
         "top1_new_words": round(float(np.mean(order[~known, 0] == truth[~known])), 4) if (~known).any() else None,
-        "sign_model": model.meta.get("trained_at"), "built_at": time.strftime("%Y-%m-%d %H:%M"),
+        "sign_model": model.meta.get("trained_at"),
+        "built_at": time.strftime("%Y-%m-%d %H:%M"),
     }
     print(json.dumps(report, indent=1))
 

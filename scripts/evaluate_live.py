@@ -35,8 +35,11 @@ def main() -> int:
     ap.add_argument("--language", required=True, choices=["asl", "isl"])
     ap.add_argument("--limit", type=int, default=0, help="evaluate at most this many test clips")
     ap.add_argument("--fixture", default="", help="write N correct clips to tests/fixtures/<lang>_clips.npz")
-    ap.add_argument("--shift", action="store_true",
-                    help="replay each clip as a new person on a new camera (same changes training uses)")
+    ap.add_argument(
+        "--shift",
+        action="store_true",
+        help="replay each clip as a new person on a new camera (same changes training uses)",
+    )
     ap.add_argument("--models", default="models", help="folder with the sign models to test")
     args = ap.parse_args()
 
@@ -54,8 +57,9 @@ def main() -> int:
         clock["now"] += 1 / 30
         return session.process_landmarks(f)
 
-    rt.time = types.SimpleNamespace(monotonic=monotonic, perf_counter=real_time.perf_counter,
-                                    time=real_time.time, sleep=real_time.sleep)
+    rt.time = types.SimpleNamespace(
+        monotonic=monotonic, perf_counter=real_time.perf_counter, time=real_time.time, sleep=real_time.sleep
+    )
 
     d = np.load(f"data/datasets/{args.dataset}.npz")
     frames, offsets, labels, split, aspect = d["frames"], d["offsets"], d["labels"], d["split"], d["aspect"]
@@ -70,18 +74,19 @@ def main() -> int:
     outcome = {"correct": 0, "wrong": 0, "silent": 0}
     good_clips: dict[str, np.ndarray] = {}
     import collections
+
     wrong_kinds = collections.Counter()
     mistakes = collections.Counter()
-    shapes = set(pipe._gesture_recognizer.labels) if hasattr(pipe._gesture_recognizer, "labels") else set()
     for n, i in enumerate(test):
         lab = str(labels[i])
         if lab not in known:
             continue
         session.reset()
         session.update_settings(video_aspect=float(aspect[i]))
-        clip = frames[offsets[i]:offsets[i + 1]].astype(np.float32)
+        clip = frames[offsets[i] : offsets[i + 1]].astype(np.float32)
         if args.shift:
             from train_sequence import augment_frames
+
             clip = augment_frames(clip, float(aspect[i]), np.random.default_rng(1_000 + int(i)), strength=1.0)
         said = []
         for f in list(clip) + [empty] * 6:

@@ -21,6 +21,7 @@ def _blank_jpeg() -> bytes:
     return buf.tobytes()
 
 
+@pytest.mark.models
 def test_http_endpoints_and_pages():
     with _client() as client:
         for route in ("/", "/talk", "/translator", "/contribute", "/status", "/review"):
@@ -141,14 +142,10 @@ def test_websocket_session_limit():
 def test_websocket_rejects_foreign_origin():
     with _client() as client:
         with pytest.raises(WebSocketDisconnect):
-            with client.websocket_connect(
-                "/ws/translate", headers={"origin": "https://evil.example"}
-            ) as ws:
+            with client.websocket_connect("/ws/translate", headers={"origin": "https://evil.example"}) as ws:
                 ws.receive_json()
         # Same-host origin is allowed.
-        with client.websocket_connect(
-            "/ws/translate", headers={"origin": "http://testserver"}
-        ) as ws:
+        with client.websocket_connect("/ws/translate", headers={"origin": "http://testserver"}) as ws:
             ws.send_bytes(_blank_jpeg())
             assert "error" not in ws.receive_json()
 
@@ -171,6 +168,7 @@ def test_collector_can_be_disabled():
             assert ws.receive_json()["error"] == "collector_disabled"
 
 
+@pytest.mark.models
 def test_pages_signs_by_language_and_redirects():
     with _client() as client:
         for route in ("/contribute", "/status", "/signs"):
@@ -229,9 +227,18 @@ def test_about_rows_come_from_model_metadata(tmp_path):
 
     from echo.api.about import accuracy_rows
 
-    (tmp_path / "isl_signs.json").write_text(json.dumps({
-        "labels": ["a", "b", "__blank__"], "test_top1": 0.985, "test_top5": 0.9956, "test_clips": 10,
-        "test_is_unseen_signers": False}), encoding="utf-8")
+    (tmp_path / "isl_signs.json").write_text(
+        json.dumps(
+            {
+                "labels": ["a", "b", "__blank__"],
+                "test_top1": 0.985,
+                "test_top5": 0.9956,
+                "test_clips": 10,
+                "test_is_unseen_signers": False,
+            }
+        ),
+        encoding="utf-8",
+    )
     rows = accuracy_rows(tmp_path)
     assert rows[0]["task"] == "One sign at a time (2 signs)"
     assert rows[0]["result"] == "98.5% right first guess, 99.6% in its top 5"  # never rounded up to 99/100%
@@ -256,6 +263,7 @@ def test_tts_is_rate_limited_per_visitor():
 
 def test_installable_app_files_are_served():
     from fastapi.testclient import TestClient
+
     from echo.api.app import create_app
 
     with TestClient(create_app("config.yaml")) as client:

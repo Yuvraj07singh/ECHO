@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import cv2
 import mediapipe as mp
@@ -43,16 +43,30 @@ _HOLISTIC_TASK_URL = (
     "https://storage.googleapis.com/mediapipe-models/holistic_landmarker/"
     "holistic_landmarker/float16/latest/holistic_landmarker.task"
 )
-_DEFAULT_TASK_PATH = (
-    Path(__file__).resolve().parents[2] / "models" / "mediapipe" / "holistic_landmarker.task"
-)
+_DEFAULT_TASK_PATH = Path(__file__).resolve().parents[2] / "models" / "mediapipe" / "holistic_landmarker.task"
 
 _HAND_CONNECTIONS = [
-    (0, 1), (1, 2), (2, 3), (3, 4),
-    (0, 5), (5, 6), (6, 7), (7, 8),
-    (5, 9), (9, 10), (10, 11), (11, 12),
-    (9, 13), (13, 14), (14, 15), (15, 16),
-    (13, 17), (17, 18), (18, 19), (19, 20), (0, 17),
+    (0, 1),
+    (1, 2),
+    (2, 3),
+    (3, 4),
+    (0, 5),
+    (5, 6),
+    (6, 7),
+    (7, 8),
+    (5, 9),
+    (9, 10),
+    (10, 11),
+    (11, 12),
+    (9, 13),
+    (13, 14),
+    (14, 15),
+    (15, 16),
+    (13, 17),
+    (17, 18),
+    (18, 19),
+    (19, 20),
+    (0, 17),
 ]
 
 
@@ -63,9 +77,9 @@ class LandmarkExtractor:
         self,
         min_detection_confidence: float = 0.7,
         min_tracking_confidence: float = 0.5,
-        pose_indices: Optional[list[int]] = None,
-        face_indices: Optional[list[int]] = None,
-        task_model_path: Optional[str | Path] = None,
+        pose_indices: list[int] | None = None,
+        face_indices: list[int] | None = None,
+        task_model_path: str | Path | None = None,
     ) -> None:
         self.pose_indices = pose_indices or _DEFAULT_POSE_INDICES
         self.face_indices = face_indices or _DEFAULT_FACE_INDICES
@@ -75,9 +89,7 @@ class LandmarkExtractor:
 
         # Total feature dimension
         self.feature_dim: int = (
-            _NUM_HAND_LANDMARKS * 2
-            + self._num_pose
-            + self._num_face
+            _NUM_HAND_LANDMARKS * 2 + self._num_pose + self._num_face
         ) * _COORDS_PER_LANDMARK  # 189
 
         self._backend = "none"
@@ -126,8 +138,7 @@ class LandmarkExtractor:
                 logger.info("Downloading MediaPipe Holistic task model → %s", task_path)
                 urllib.request.urlretrieve(_HOLISTIC_TASK_URL, str(task_path))
 
-            from mediapipe.tasks.python import BaseOptions
-            from mediapipe.tasks.python import vision
+            from mediapipe.tasks.python import BaseOptions, vision
 
             options = vision.HolisticLandmarkerOptions(
                 base_options=BaseOptions(model_asset_path=str(task_path)),
@@ -142,8 +153,7 @@ class LandmarkExtractor:
             self._backend = "tasks"
         except Exception as exc:
             logger.warning(
-                "MediaPipe HolisticLandmarker unavailable (%s). "
-                "Extractor will return zero-filled vectors.",
+                "MediaPipe HolisticLandmarker unavailable (%s). Extractor will return zero-filled vectors.",
                 exc,
             )
             self._backend = "none"
@@ -163,8 +173,12 @@ class LandmarkExtractor:
             results = self._holistic.process(frame_rgb)
             lh = self._extract_list(results.left_hand_landmarks.landmark if results.left_hand_landmarks else None)
             rh = self._extract_list(results.right_hand_landmarks.landmark if results.right_hand_landmarks else None)
-            pose = self._extract_indexed(results.pose_landmarks.landmark if results.pose_landmarks else None, self.pose_indices)
-            face = self._extract_indexed(results.face_landmarks.landmark if results.face_landmarks else None, self.face_indices)
+            pose = self._extract_indexed(
+                results.pose_landmarks.landmark if results.pose_landmarks else None, self.pose_indices
+            )
+            face = self._extract_indexed(
+                results.face_landmarks.landmark if results.face_landmarks else None, self.face_indices
+            )
         else:
             mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(frame_rgb))
             results = self._holistic.detect(mp_image)
@@ -246,7 +260,7 @@ class LandmarkExtractor:
             else:
                 holistic.close()
 
-    def __enter__(self) -> "LandmarkExtractor":
+    def __enter__(self) -> LandmarkExtractor:
         return self
 
     def __exit__(self, *_: object) -> None:

@@ -58,9 +58,15 @@ def main() -> int:
     args = ap.parse_args()
 
     d = np.load(args.data)
-    videos = [(d["frames"][d["offsets"][i]:d["offsets"][i + 1]].astype(np.float32), float(d["aspect"][i]),
-               str(d["gloss"][i]).split())
-              for i in range(len(d["offsets"]) - 1) if str(d["split"][i]) in args.split]
+    videos = [
+        (
+            d["frames"][d["offsets"][i] : d["offsets"][i + 1]].astype(np.float32),
+            float(d["aspect"][i]),
+            str(d["gloss"][i]).split(),
+        )
+        for i in range(len(d["offsets"]) - 1)
+        if str(d["split"][i]) in args.split
+    ]
     print(f"{len(videos)} real sentence videos from held-out signers ({', '.join(args.split)})", flush=True)
 
     models = ROOT / "models"
@@ -75,12 +81,21 @@ def main() -> int:
         print(f"{folder.name:10} {json.dumps(results[c])}", flush=True)
 
     live = results["live"]
-    ok = [c for c in args.candidates if c in results
-          and results[c]["known_words_caught"] > live["known_words_caught"] + 0.005
-          and results[c]["said_words_in_sentence"] >= live["said_words_in_sentence"] - args.precision_slack]
+    ok = [
+        c
+        for c in args.candidates
+        if c in results
+        and results[c]["known_words_caught"] > live["known_words_caught"] + 0.005
+        and results[c]["said_words_in_sentence"] >= live["said_words_in_sentence"] - args.precision_slack
+    ]
     best = max(ok, key=lambda c: results[c]["known_words_caught"]) if ok else None
-    report = {"at": time.strftime("%Y-%m-%d %H:%M"), "min_confidence": args.min_confidence, "split": args.split,
-              "results": results, "installed": best}
+    report = {
+        "at": time.strftime("%Y-%m-%d %H:%M"),
+        "min_confidence": args.min_confidence,
+        "split": args.split,
+        "results": results,
+        "installed": best,
+    }
     Path(args.report).parent.mkdir(parents=True, exist_ok=True)
     Path(args.report).write_text(json.dumps(report, indent=1), encoding="utf-8")
     if not best:
@@ -92,8 +107,12 @@ def main() -> int:
     backup.mkdir(parents=True, exist_ok=True)
     # The reader plus its companions (isl_continuous_*.onnx/.json: averaged readers, sign context). Old
     # companions are backed up and removed, so they never silently apply to a reader they weren't tested with.
-    old_files = [models / "isl_continuous.onnx", models / "isl_continuous.json",
-                 *sorted(models.glob("isl_continuous_*.*")), ROOT / "data/checkpoints/isl_continuous.pt"]
+    old_files = [
+        models / "isl_continuous.onnx",
+        models / "isl_continuous.json",
+        *sorted(models.glob("isl_continuous_*.*")),
+        ROOT / "data/checkpoints/isl_continuous.pt",
+    ]
     for f in old_files:
         if f.exists():
             shutil.copy2(f, backup / f.name)
@@ -106,13 +125,18 @@ def main() -> int:
     meta = json.loads((folder / "isl_continuous.json").read_text(encoding="utf-8"))
     bar = float(meta.get("min_confidence", args.min_confidence))
     meta.setdefault("real_sentences_eval", {})["+".join(args.split)] = {
-        "dataset": "ISL-CSLTR (CC BY 4.0)", f"continuous_min_conf_{bar}": results[best]}
+        "dataset": "ISL-CSLTR (CC BY 4.0)",
+        f"continuous_min_conf_{bar}": results[best],
+    }
     (models / "isl_continuous.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     if (folder / "isl_continuous.pt").exists():
         shutil.copy2(folder / "isl_continuous.pt", ROOT / "data/checkpoints/isl_continuous.pt")
-    print(f"installed {best}: words caught {live['known_words_caught']:.3f} -> {results[best]['known_words_caught']:.3f}, "
-          f"right when it speaks {live['said_words_in_sentence']:.3f} -> {results[best]['said_words_in_sentence']:.3f} "
-          f"(old model in {backup})")
+    print(
+        f"installed {best}: words caught {live['known_words_caught']:.3f} -> "
+        f"{results[best]['known_words_caught']:.3f}, "
+        f"right when it speaks {live['said_words_in_sentence']:.3f} -> {results[best]['said_words_in_sentence']:.3f} "
+        f"(old model in {backup})"
+    )
     return 0
 
 

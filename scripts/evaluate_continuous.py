@@ -83,14 +83,17 @@ def main() -> int:
     groups = {k: np.array(v) for k, v in groups.items() if len(v) >= 3}
     op, od = frames_file(OTHER[args.dataset])
     other = (op, od["offsets"], np.where(od["split"] == "test")[0], od["aspect"])
-    ds = SentenceDataset((src_path, d["offsets"]), other, groups, y, args.sentences, d["aspect"],
-                         model.use_face, False, seed=4242)
+    ds = SentenceDataset(
+        (src_path, d["offsets"]), other, groups, y, args.sentences, d["aspect"], model.use_face, False, seed=4242
+    )
     tests = []
     for k in range(args.sentences):
         fr, a, words = ds.sample(k)
         tests.append((fr, a, [names[w - 1] for w in words]))
-    print(f"{len(tests)} fluent test sentences, {sum(len(t[2]) for t in tests)} signed words "
-          f"(+ unknown signs in some), from signers never seen")
+    print(
+        f"{len(tests)} fluent test sentences, {sum(len(t[2]) for t in tests)} signed words "
+        f"(+ unknown signs in some), from signers never seen"
+    )
     empty = np.zeros(189, dtype=np.float32)
     report: dict = {}
 
@@ -117,8 +120,12 @@ def main() -> int:
         from echo.pipeline.realtime import RealtimePipeline
 
         clock = {"now": 1000.0}
-        rt.time = types.SimpleNamespace(monotonic=lambda: clock["now"], perf_counter=real_time.perf_counter,
-                                        time=real_time.time, sleep=real_time.sleep)
+        rt.time = types.SimpleNamespace(
+            monotonic=lambda: clock["now"],
+            perf_counter=real_time.perf_counter,
+            time=real_time.time,
+            sleep=real_time.sleep,
+        )
         pipe = RealtimePipeline(model_path=None, config={"paths": {"model_dir": args.models}}, translate=False)
         session = pipe.create_session(language=args.language)
         if hasattr(session, "fluent"):

@@ -28,12 +28,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from echo.pipeline.sequence import clip_features, feature_dim  # noqa: E402
 from train_sequence import augment_frames  # noqa: E402
 
+from echo.pipeline.sequence import clip_features, feature_dim  # noqa: E402
+
 MAX_FRAMES = 320  # longer phrases are resampled down to this
-CREDIT = ("Google ASL Fingerspelling Recognition dataset (Google, Deaf Professional Arts Network, "
-          "Rochester Institute of Technology), CC BY 4.0.")
+CREDIT = (
+    "Google ASL Fingerspelling Recognition dataset (Google, Deaf Professional Arts Network, "
+    "Rochester Institute of Technology), CC BY 4.0."
+)
 
 
 def edit_distance(a: str, b: str) -> int:
@@ -99,7 +102,7 @@ class PhraseDataset:
         if self.frames is None:
             self.frames = np.load(self.frames_path, mmap_mode="r")
         i = self.idx[k]
-        fr = np.asarray(self.frames[self.offsets[i]:self.offsets[i + 1]], dtype=np.float32)
+        fr = np.asarray(self.frames[self.offsets[i] : self.offsets[i + 1]], dtype=np.float32)
         a = float(self.aspect[i])
         rng = None
         if self.train:
@@ -123,7 +126,7 @@ class LengthBatches:
         self.epoch += 1
         noisy = self.lengths * rng.uniform(0.9, 1.1, len(self.lengths))
         order = np.argsort(noisy)
-        batches = [order[i:i + self.batch] for i in range(0, len(order) - self.batch + 1, self.batch)]
+        batches = [order[i : i + self.batch] for i in range(0, len(order) - self.batch + 1, self.batch)]
         for k in rng.permutation(len(batches)):
             yield batches[k].tolist()
 
@@ -138,7 +141,7 @@ def collate(batch):
     T = max(len(x) for x in xs)
     X = torch.zeros(len(xs), T, xs[0].shape[1])
     for n, x in enumerate(xs):
-        X[n, :len(x)] = x
+        X[n, : len(x)] = x
     lengths = torch.tensor([len(x) for x in xs])
     Y = torch.cat(ys)
     ylen = torch.tensor([len(y) for y in ys])
@@ -167,8 +170,7 @@ def build_model(F: int, C: int, d: int = 192, layers: int = 4):
             B = x.shape[0]
             q, k, v = self.qkv(self.n1(x)).chunk(3, dim=-1)
             q, k, v = (t.reshape(B, -1, heads, d // heads).transpose(1, 2) for t in (q, k, v))
-            o = Fn.scaled_dot_product_attention(
-                q, k, v, attn_mask=keep, dropout_p=0.1 if self.training else 0.0)
+            o = Fn.scaled_dot_product_attention(q, k, v, attn_mask=keep, dropout_p=0.1 if self.training else 0.0)
             o = o.transpose(1, 2).reshape(B, -1, d)
             x = x + self.drop(self.proj(o))
             return x + self.drop(self.ff(self.n2(x)))
@@ -228,7 +230,9 @@ def main() -> int:
     if not frames_path.exists() or frames_path.stat().st_mtime < src.stat().st_mtime:
         np.save(frames_path, d["frames"])  # memory-mappable copy for the workers
     frames = np.load(frames_path, mmap_mode="r")
-    cmap = json.loads(Path("data/datasets/asl-fingerspelling/character_to_prediction_index.json").read_text(encoding="utf-8"))
+    cmap = json.loads(
+        Path("data/datasets/asl-fingerspelling/character_to_prediction_index.json").read_text(encoding="utf-8")
+    )
     chars = [c for c, _ in sorted(cmap.items(), key=lambda kv: kv[1])]
     cix = {c: i + 1 for i, c in enumerate(chars)}  # 0 = CTC blank
     use_face = bool(np.any(frames[: min(len(frames), 200_000), 159:189] != 0))
@@ -242,19 +246,26 @@ def main() -> int:
     ok = np.array([0 < len(t) <= min(lengths[i], MAX_FRAMES) // 2 - 1 for i, t in enumerate(targets)])
     tr = np.where((split == "train") & ok)[0]
     te = np.where((split == "test") & ok)[0]
-    print(f"{len(tr):,} train / {len(te):,} test phrases ({(~ok).sum()} too short to read), "
-          f"{len(chars)} characters, face points: {use_face}")
+    print(
+        f"{len(tr):,} train / {len(te):,} test phrases ({(~ok).sum()} too short to read), "
+        f"{len(chars)} characters, face points: {use_face}"
+    )
 
     loader_kw = dict(num_workers=args.workers, persistent_workers=args.workers > 0, collate_fn=collate)
     train_dl = torch.utils.data.DataLoader(
         PhraseDataset(frames_path, offsets, tr, [targets[i] for i in tr], aspect, use_face, True, args.seed),
-        batch_sampler=LengthBatches(np.minimum(lengths[tr], MAX_FRAMES), args.batch, args.seed), **loader_kw)
+        batch_sampler=LengthBatches(np.minimum(lengths[tr], MAX_FRAMES), args.batch, args.seed),
+        **loader_kw,
+    )
     te = te[np.argsort(lengths[te])]
     te_eval = np.sort(np.random.default_rng(0).permutation(te)[: args.eval_limit])
     te_eval = te_eval[np.argsort(lengths[te_eval])]
     test_dl = torch.utils.data.DataLoader(
         PhraseDataset(frames_path, offsets, te_eval, [targets[i] for i in te_eval], aspect, use_face, False),
-        batch_size=64, shuffle=False, **loader_kw)
+        batch_size=64,
+        shuffle=False,
+        **loader_kw,
+    )
 
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"training on: {torch.cuda.get_device_name(0) if dev.type == 'cuda' else 'CPU'}")
@@ -274,7 +285,7 @@ def main() -> int:
                 logp = model(X.to(dev), L.to(dev)).cpu().numpy()
                 refs, pos = [], 0
                 for yl in YL.tolist():
-                    refs.append("".join(chars[k - 1] for k in Y[pos:pos + yl].tolist()))
+                    refs.append("".join(chars[k - 1] for k in Y[pos : pos + yl].tolist()))
                     pos += yl
                 for b in range(len(refs)):
                     hyp = greedy_decode(logp[b, : int(L[b]) // 2], chars)
@@ -311,8 +322,11 @@ def main() -> int:
         hist["val_char_acc"].append(round(acc, 4))
         if acc > best:
             best, best_state = acc, {k: v.clone() for k, v in model.state_dict().items()}
-        print(f"epoch {ep + 1:3d}  loss {tot / cnt:.3f}  char acc {acc:.4f}  exact {exact:.3f}  "
-              f"({time.time() - t0:.0f}s)  e.g. {ex[0][0]!r} -> {ex[0][1]!r}", flush=True)
+        print(
+            f"epoch {ep + 1:3d}  loss {tot / cnt:.3f}  char acc {acc:.4f}  exact {exact:.3f}  "
+            f"({time.time() - t0:.0f}s)  e.g. {ex[0][0]!r} -> {ex[0][1]!r}",
+            flush=True,
+        )
 
     model.load_state_dict(best_state)
     Path("logs").mkdir(exist_ok=True)
@@ -323,10 +337,16 @@ def main() -> int:
     del train_dl, test_dl
     full_dl = torch.utils.data.DataLoader(
         PhraseDataset(frames_path, offsets, te, [targets[i] for i in te], aspect, use_face, False),
-        batch_size=64, shuffle=False, num_workers=0, collate_fn=collate)
+        batch_size=64,
+        shuffle=False,
+        num_workers=0,
+        collate_fn=collate,
+    )
     acc, exact, ex = evaluate(full_dl)
-    print(f"\nTEST (signers never seen): character accuracy {acc:.4f}, whole phrase exact {exact:.3f} "
-          f"on {len(te):,} phrases")
+    print(
+        f"\nTEST (signers never seen): character accuracy {acc:.4f}, whole phrase exact {exact:.3f} "
+        f"on {len(te):,} phrases"
+    )
     for ref, hyp in ex:
         print(f"  {ref!r:40} -> {hyp!r}")
 
@@ -334,8 +354,14 @@ def main() -> int:
     model = model.cpu().eval()
     dummy = torch.zeros(1, 120, feature_dim())
     torch.onnx.export(
-        model, (dummy,), str(out), input_names=["x"], output_names=["logp"],
-        dynamic_axes={"x": {0: "n", 1: "t"}, "logp": {0: "n", 1: "t2"}}, opset_version=17, dynamo=False,
+        model,
+        (dummy,),
+        str(out),
+        input_names=["x"],
+        output_names=["logp"],
+        dynamic_axes={"x": {0: "n", 1: "t"}, "logp": {0: "n", 1: "t2"}},
+        opset_version=17,
+        dynamo=False,
     )
     # The exported model must accept any length: check it against torch.
     import onnxruntime as ort

@@ -23,9 +23,17 @@ def _record(custom: Path, label: str, frames: np.ndarray, n: int, aspect: float)
         take = np.concatenate([empty, frames, empty]).astype(np.float32)
         name = f"{label}_{k}"
         np.save(custom / f"{name}.npy", take)
-        (custom / f"{name}.json").write_text(json.dumps({
-            "label": label, "language": "isl", "npy_file": f"{name}.npy", "video_aspect": aspect,
-        }), encoding="utf-8")
+        (custom / f"{name}.json").write_text(
+            json.dumps(
+                {
+                    "label": label,
+                    "language": "isl",
+                    "npy_file": f"{name}.npy",
+                    "video_aspect": aspect,
+                }
+            ),
+            encoding="utf-8",
+        )
 
 
 def _model():
@@ -55,7 +63,8 @@ def test_taught_word_is_recognised_and_others_are_not(tmp_path, monkeypatch):
 
     _camera_clock(monkeypatch)
     pipeline = RealtimePipeline(
-        model_path=None, config={"paths": {"custom_data_dir": str(tmp_path / "custom")}}, translate=False)
+        model_path=None, config={"paths": {"custom_data_dir": str(tmp_path / "custom")}}, translate=False
+    )
     try:
         assert pipeline._personal.counts.get("isl", {}).get("my_sign", 0) >= 2
         s = pipeline.create_session(language="isl")

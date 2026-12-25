@@ -6,6 +6,7 @@ import zipfile
 
 import cv2
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 
 from echo.api.app import create_app
@@ -16,9 +17,7 @@ def _load_make_hand():
     import importlib.util
     from pathlib import Path
 
-    spec = importlib.util.spec_from_file_location(
-        "_echo_test_pipeline", Path(__file__).with_name("test_pipeline.py")
-    )
+    spec = importlib.util.spec_from_file_location("_echo_test_pipeline", Path(__file__).with_name("test_pipeline.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -58,6 +57,7 @@ def _record(ws, label, language="isl", frames=12, vector=None, **extra):
             return msg
 
 
+@pytest.mark.models
 def test_browser_landmarks_are_recognised_without_server_tracking(tmp_path, monkeypatch):
     import echo.pipeline.realtime as rt
 

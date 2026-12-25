@@ -81,8 +81,7 @@ def _quality_checker(pipeline: Any, language: str, label: str, sentence: bool = 
     model = getattr(pipeline, "_sequence_models", {}).get(language) if pipeline is not None else None
 
     def check(frames: np.ndarray, meta: dict[str, Any]) -> dict[str, Any]:
-        return assess(frames, float(meta.get("video_aspect") or 0.75), model=model, label=label,
-                      sentence=sentence)
+        return assess(frames, float(meta.get("video_aspect") or 0.75), model=model, label=label, sentence=sentence)
 
     return check
 
@@ -135,13 +134,17 @@ class _SessionRecorder:
         self.aspect.append(float(session.video_aspect or 0.0))
         self.language = session.language
         if response.get("commit") or response.get("retract") or response.get("sentence"):
-            self.events.append({
-                "frame": n, "said": (response.get("sign") or response.get("prediction")) if response.get("commit") else None,
-                "confidence": response.get("confidence"), "kind": response.get("kind"),
-                "retract": response.get("retract"),
-                "sentence": (response.get("sentence") or {}).get("text"),
-                "top": response.get("clip_top_k", [])[:3],
-            })
+            self.events.append(
+                {
+                    "frame": n,
+                    "said": (response.get("sign") or response.get("prediction")) if response.get("commit") else None,
+                    "confidence": response.get("confidence"),
+                    "kind": response.get("kind"),
+                    "retract": response.get("retract"),
+                    "sentence": (response.get("sentence") or {}).get("text"),
+                    "top": response.get("clip_top_k", [])[:3],
+                }
+            )
 
     def save(self) -> None:
         if not self.enabled or len(self.t) < 30:
@@ -153,9 +156,13 @@ class _SessionRecorder:
             out.mkdir(parents=True, exist_ok=True)
             path = out / f"{time.strftime('%Y%m%d-%H%M%S')}_{self.language}.npz"
             np.savez_compressed(
-                path, t=np.array(self.t) - self.t[0], landmarks=np.array(self.landmarks, dtype=np.float32),
-                face=np.array(self.face, dtype=np.float32), aspect=np.array(self.aspect, dtype=np.float32),
-                language=self.language, events=json.dumps(self.events),
+                path,
+                t=np.array(self.t) - self.t[0],
+                landmarks=np.array(self.landmarks, dtype=np.float32),
+                face=np.array(self.face, dtype=np.float32),
+                aspect=np.array(self.aspect, dtype=np.float32),
+                language=self.language,
+                events=json.dumps(self.events),
             )
             logger.info("Session recorded to %s (%d frames)", path, len(self.t))
         except Exception:
@@ -191,8 +198,9 @@ def register_websockets(app: FastAPI) -> None:
     proxy_hops = int(api_cfg.get("proxy_hops", 0))
     ip_header = str(api_cfg.get("client_ip_header") or "")
     frames_per_second = int(api_cfg.get("frames_per_second", 0))
-    connects = TokenBucket(int(api_cfg.get("ws_connects_per_minute", 0)),
-                           max(1, int(api_cfg.get("ws_connects_per_minute", 0)) // 2))
+    connects = TokenBucket(
+        int(api_cfg.get("ws_connects_per_minute", 0)), max(1, int(api_cfg.get("ws_connects_per_minute", 0)) // 2)
+    )
 
     def _stats() -> dict[str, Any]:
         return app.state.stats
@@ -273,29 +281,31 @@ def register_websockets(app: FastAPI) -> None:
             translator = getattr(pipeline, "_translator", None)
             if translator and targets and text:
                 try:
-                    translation = await asyncio.to_thread(
-                        translator.translate, text, "en", False, targets
-                    )
+                    translation = await asyncio.to_thread(translator.translate, text, "en", False, targets)
                     # A failed lookup returns the English unchanged: that is not a translation.
-                    translation = {k: v for k, v in translation.items()
-                                   if v and v.strip().lower() != text.strip().lower()}
+                    translation = {
+                        k: v for k, v in translation.items() if v and v.strip().lower() != text.strip().lower()
+                    }
                 except Exception:
                     logger.debug("Sentence translation failed", exc_info=True)
             if ws.application_state == WebSocketState.CONNECTED:
                 try:
-                    await ws.send_json({
-                        "type": "sentence_final", "id": sentence["id"], "text": text,
-                        "source": source, "translation": translation,
-                    })
+                    await ws.send_json(
+                        {
+                            "type": "sentence_final",
+                            "id": sentence["id"],
+                            "text": text,
+                            "source": source,
+                            "translation": translation,
+                        }
+                    )
                 except Exception:
                     pass
 
         def _maybe_rewrite(response: dict[str, Any]) -> None:
             sentence = response.get("sentence")
             if sentence:
-                task = asyncio.create_task(
-                    _finish_sentence(sentence, session.language, list(session.target_languages))
-                )
+                task = asyncio.create_task(_finish_sentence(sentence, session.language, list(session.target_languages)))
                 rewrites.add(task)
                 task.add_done_callback(rewrites.discard)
 
@@ -423,12 +433,14 @@ def register_websockets(app: FastAPI) -> None:
                     frame_b64 = message.get("frame")
                     if not frame_b64:
                         if settings_keys & message.keys() or message.get("reset"):
-                            await ws.send_json({
-                                "status": "settings_updated",
-                                "sign_language": session.language,
-                                "target_languages": session.target_languages,
-                                "confidence_threshold": session.confidence_threshold,
-                            })
+                            await ws.send_json(
+                                {
+                                    "status": "settings_updated",
+                                    "sign_language": session.language,
+                                    "target_languages": session.target_languages,
+                                    "confidence_threshold": session.confidence_threshold,
+                                }
+                            )
                         else:
                             await ws.send_json(_error("no_frame"))
                         continue
@@ -574,35 +586,35 @@ def register_websockets(app: FastAPI) -> None:
                     out_dir = community.pending_dir if to_review else community.approved_dir
                     if collector is not None and collector.is_recording:
                         collector._recording = False
-                    collector = DataCollector(
-                        output_dir=out_dir, landmark_extractor=extractor, language=language
-                    )
+                    collector = DataCollector(output_dir=out_dir, landmark_extractor=extractor, language=language)
                     # A whole sentence ("my name Y-U-V-R-A-J") teaches the fluent reader
                     # (scripts/adapt_continuous.py); a single sign is the default.
                     kind = "sentence" if message.get("kind") == "sentence" else "sign"
                     collector.quality_check = _quality_checker(pipeline, language, label, kind == "sentence")
-                    collector.start_recording(label, extra_meta={
-                        "kind": kind,
-                        "contributor": contributor if shared else None,
-                        "shared": shared,
-                        "consent": (
-                            {"version": CONSENT_VERSION, "license": DATASET_LICENSE}
-                            if shared else None
-                        ),
-                        "status": "pending" if to_review else "approved",
-                        "contributor_id": "community" if shared else "local",
-                        # Camera shape, so the sign can be read the same way live.
-                        "video_aspect": _aspect_or_none(message.get("video_aspect")),
-                    })
+                    collector.start_recording(
+                        label,
+                        extra_meta={
+                            "kind": kind,
+                            "contributor": contributor if shared else None,
+                            "shared": shared,
+                            "consent": ({"version": CONSENT_VERSION, "license": DATASET_LICENSE} if shared else None),
+                            "status": "pending" if to_review else "approved",
+                            "contributor_id": "community" if shared else "local",
+                            # Camera shape, so the sign can be read the same way live.
+                            "video_aspect": _aspect_or_none(message.get("video_aspect")),
+                        },
+                    )
                     recording = True
                     captured_frames = 0
                     record_start = time.time()
-                    await ws.send_json({
-                        "status": "recording",
-                        "label": label,
-                        "language": language,
-                        "review": to_review,
-                    })
+                    await ws.send_json(
+                        {
+                            "status": "recording",
+                            "label": label,
+                            "language": language,
+                            "review": to_review,
+                        }
+                    )
 
                 elif cmd == "stop":
                     recording = False
@@ -666,11 +678,13 @@ def register_websockets(app: FastAPI) -> None:
                     if added:
                         captured_frames += 1
                     if captured_frames > 0 and captured_frames % 5 == 0:
-                        await ws.send_json({
-                            "status": "recording",
-                            "frames_captured": captured_frames,
-                            "elapsed": round(time.time() - record_start, 1),
-                        })
+                        await ws.send_json(
+                            {
+                                "status": "recording",
+                                "frames_captured": captured_frames,
+                                "elapsed": round(time.time() - record_start, 1),
+                            }
+                        )
 
         except WebSocketDisconnect:
             pass

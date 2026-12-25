@@ -54,8 +54,11 @@ async def run(args) -> int:
 
     url = f"ws://{args.host}/ws/translate"
     async with websockets.connect(url, origin=f"http://{args.host}", max_size=2**22) as ws:
-        await ws.send(json.dumps({"sign_language": args.language, "target_languages": ["hi"],
-                                  "video_aspect": float(aspect[picks[0]])}))
+        await ws.send(
+            json.dumps(
+                {"sign_language": args.language, "target_languages": ["hi"], "video_aspect": float(aspect[picks[0]])}
+            )
+        )
         replies: list[dict] = []
 
         async def reader():
@@ -76,14 +79,14 @@ async def run(args) -> int:
         expected = []
         for s in range(args.sentences):
             question = s % 2 == 1
-            group = picks[s * args.words:(s + 1) * args.words]
+            group = picks[s * args.words : (s + 1) * args.words]
             expected.append(([str(labels[i]) for i in group], question))
             for n, i in enumerate(group):
                 fc = BROWS_UP if (question and n == len(group) - 1) else NEUTRAL
-                clip = frames[offsets[i]:offsets[i + 1]].astype(np.float32)
+                clip = frames[offsets[i] : offsets[i + 1]].astype(np.float32)
                 span = active_span(clip)  # recordings start/end with hands out of view
                 if span:
-                    clip = clip[span[0]:span[1]]
+                    clip = clip[span[0] : span[1]]
                 await ws.send(json.dumps({"video_aspect": float(aspect[i])}))  # each camera differs
                 for f in clip:
                     await send([round(float(x), 5) for x in f], fc)
@@ -100,12 +103,16 @@ async def run(args) -> int:
     errors = [r for r in replies if r.get("error")]
     lat = [r["latency_ms"] for r in replies if "latency_ms" in r]
 
-    print(f"\nframes answered: {len(replies)}   errors: {len(errors)}   "
-          f"server latency: median {np.median(lat):.1f} ms, max {max(lat):.1f} ms")
+    print(
+        f"\nframes answered: {len(replies)}   errors: {len(errors)}   "
+        f"server latency: median {np.median(lat):.1f} ms, max {max(lat):.1f} ms"
+    )
     signed = [w for words, _ in expected for w in words]
     right = sum(1 for w in signed if w in said)
-    print(f"signs streamed: {len(signed)}   spoken: {len(said)}   right: {right}   "
-          f"wrong: {sum(1 for w in said if w not in signed)}")
+    print(
+        f"signs streamed: {len(signed)}   spoken: {len(said)}   right: {right}   "
+        f"wrong: {sum(1 for w in said if w not in signed)}"
+    )
     print(f"signed: {' '.join(signed)}")
     print(f"said:   {' '.join(said)}\n")
     for k, (words, question) in enumerate(expected):
@@ -118,7 +125,10 @@ async def run(args) -> int:
         mark = "OK " if (s["text"].endswith("?") == question) else "!! "
         print(f"   -> {mark}{s['text']!r}   mood={s.get('mood')} question={s.get('question')}")
         if f:
-            print(f"      final ({f.get('source')}): {f.get('text')!r}   hindi: {f.get('translation', {}).get('hi', '-')!r}")
+            print(
+                f"      final ({f.get('source')}): {f.get('text')!r}   "
+                f"hindi: {f.get('translation', {}).get('hi', '-')!r}"
+            )
     return 0 if not errors and sentences else 1
 
 

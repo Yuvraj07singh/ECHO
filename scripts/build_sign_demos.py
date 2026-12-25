@@ -47,7 +47,7 @@ def main() -> int:
 
     def score(i: int) -> float:
         """Model's probability for the clip's true sign (-1 if it gets it wrong)."""
-        clip = frames[offsets[i]:offsets[i + 1]].astype(np.float32)
+        clip = frames[offsets[i] : offsets[i + 1]].astype(np.float32)
         feats = clip_features(clip, float(aspect[i]), use_face=model.use_face)
         if feats is None:
             return -1.0
@@ -69,9 +69,9 @@ def main() -> int:
 
     out: dict[str, np.ndarray] = {}
     for lab, (_, i) in sorted(best.items()):
-        clip = frames[offsets[i]:offsets[i + 1]].astype(np.float32)
+        clip = frames[offsets[i] : offsets[i + 1]].astype(np.float32)
         span = active_span(clip, pad=3) or (0, len(clip))
-        clip = clip[span[0]:span[1]]
+        clip = clip[span[0] : span[1]]
         if len(clip) > MAX_FRAMES:
             clip = clip[np.linspace(0, len(clip) - 1, MAX_FRAMES).round().astype(int)]
         pts = clip.reshape(len(clip), 63, 3)[:, :, :2].copy()
@@ -81,6 +81,7 @@ def main() -> int:
     # written entry by entry: a sign may be called "file", which np.savez_compressed(**out) cannot take
     import io
     import zipfile
+
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zf:
         for name, arr in out.items():
             buf = io.BytesIO()

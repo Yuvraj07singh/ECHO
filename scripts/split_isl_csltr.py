@@ -37,12 +37,19 @@ def main() -> int:
     o, a = d["offsets"], d["aspect"]
     feats = []
     for i in range(len(a)):
-        fr = d["frames"][o[i]:o[i + 1]].astype(np.float32)
+        fr = d["frames"][o[i] : o[i + 1]].astype(np.float32)
         pose = fr[:, 126:159].reshape(-1, 11, 3)
         ok = np.all(pose[:, [0, 5, 6], :2].reshape(len(fr), -1) != 0, 1)
         P = pose[ok] if ok.any() else pose
-        feats.append([a[i], np.median(np.abs(P[:, 5, 0] - P[:, 6, 0])), np.median(P[:, 0, 0]),
-                      np.median(P[:, 0, 1]), np.median((P[:, 5, 1] + P[:, 6, 1]) / 2)])
+        feats.append(
+            [
+                a[i],
+                np.median(np.abs(P[:, 5, 0] - P[:, 6, 0])),
+                np.median(P[:, 0, 0]),
+                np.median(P[:, 0, 1]),
+                np.median((P[:, 5, 1] + P[:, 6, 1]) / 2),
+            ]
+        )
     F = np.array(feats)
     group = kmeans((F - F.mean(0)) / (F.std(0) + 1e-6), 7)
     sizes = collections.Counter(group.tolist())

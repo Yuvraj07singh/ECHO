@@ -78,9 +78,15 @@ def train(Xp, Xpr, y, names, rng, epochs, log=print, src=None):
         allp, allpr, ally = Xp, Xpr, y
     f0 = two_hand_features(*augment(Xp, Xpr, rng))
     mean, std = f0.mean(0), f0.std(0) + 1e-3
-    model = nn.Sequential(nn.Linear(f0.shape[1], 512), nn.ReLU(), nn.Dropout(0.2),
-                          nn.Linear(512, 256), nn.ReLU(), nn.Dropout(0.2),
-                          nn.Linear(256, len(names)))
+    model = nn.Sequential(
+        nn.Linear(f0.shape[1], 512),
+        nn.ReLU(),
+        nn.Dropout(0.2),
+        nn.Linear(512, 256),
+        nn.ReLU(),
+        nn.Dropout(0.2),
+        nn.Linear(256, len(names)),
+    )
     opt = torch.optim.AdamW(model.parameters(), lr=2e-3, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
     counts = np.bincount(y, minlength=len(names)).astype(np.float64)
@@ -96,7 +102,7 @@ def train(Xp, Xpr, y, names, rng, epochs, log=print, src=None):
         model.train()
         correct = 0
         for b in range(0, len(perm), 512):
-            ids = perm[b:b + 512]
+            ids = perm[b : b + 512]
             xb, yb = torch.from_numpy(X[ids]), torch.from_numpy(y[ids])
             out = model(xb)
             loss = loss_fn(out, yb)
@@ -151,8 +157,10 @@ def main() -> int:
         r = {"examples": int(te.sum()), "accuracy": round(float((pred == y[te]).mean()), 4)}
         for t in (0.6, 0.8, 0.9):
             said = conf >= t
-            r[f"at_conf_{t}"] = {"right_when_said": round(float((pred[said] == y[te][said]).mean()) if said.any() else 0, 4),
-                                 "said": round(float(said.mean()), 4)}
+            r[f"at_conf_{t}"] = {
+                "right_when_said": round(float((pred[said] == y[te][said]).mean()) if said.any() else 0, 4),
+                "said": round(float(said.mean()), 4),
+            }
         wrong = {}
         for a, b in zip(y[te], pred):
             if a != b:
@@ -172,10 +180,14 @@ def main() -> int:
         arrays[f"b{i}"] = m.bias.detach().numpy().astype(np.float32)
     out = Path(args.out)
     np.savez(out, **arrays)
-    meta = {"language": "isl", "kind": "fingerspelling letters (still, one or two hands)",
-            "credit": [CREDITS[s] for s in np.unique(src[use]) if s in CREDITS],
-            "held_out_source": args.hold_out or None,
-            "test_on_people_never_seen": report, "examples": int(len(y))}
+    meta = {
+        "language": "isl",
+        "kind": "fingerspelling letters (still, one or two hands)",
+        "credit": [CREDITS[s] for s in np.unique(src[use]) if s in CREDITS],
+        "held_out_source": args.hold_out or None,
+        "test_on_people_never_seen": report,
+        "examples": int(len(y)),
+    }
     out.with_suffix(".json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     print(f"wrote {out}")
     return 0

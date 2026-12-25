@@ -49,8 +49,12 @@ def main() -> int:
     ap.add_argument("--data", default="data/datasets/isl-csltr.npz")
     ap.add_argument("--models", default="models")
     ap.add_argument("--min-confidence", type=float, nargs="+", default=[0.5, 0.7, 0.85])
-    ap.add_argument("--split", nargs="+", default=["all"],
-                    help="which videos: all, or splits from split_isl_csltr.py (test_known_sentences ...)")
+    ap.add_argument(
+        "--split",
+        nargs="+",
+        default=["all"],
+        help="which videos: all, or splits from split_isl_csltr.py (test_known_sentences ...)",
+    )
     ap.add_argument("--no-baseline", action="store_true")
     ap.add_argument("--save", action="store_true", help="store the result in models/isl_continuous.json")
     args = ap.parse_args()
@@ -66,10 +70,19 @@ def main() -> int:
         if "all" not in args.split and str(split[i]) not in args.split:
             continue
         gloss = str(d["gloss"][i]).split()
-        videos.append((d["frames"][d["offsets"][i]:d["offsets"][i + 1]].astype(np.float32), float(d["aspect"][i]),
-                       gloss, [w for w in gloss if w in vocab], str(d["sentence"][i])))
-    print(f"{len(videos)} real sentence videos; {sum(len(v[3]) for v in videos)} of "
-          f"{sum(len(v[2]) for v in videos)} signed words are in Echo's ISL vocabulary")
+        videos.append(
+            (
+                d["frames"][d["offsets"][i] : d["offsets"][i + 1]].astype(np.float32),
+                float(d["aspect"][i]),
+                gloss,
+                [w for w in gloss if w in vocab],
+                str(d["sentence"][i]),
+            )
+        )
+    print(
+        f"{len(videos)} real sentence videos; {sum(len(v[3]) for v in videos)} of "
+        f"{sum(len(v[2]) for v in videos)} signed words are in Echo's ISL vocabulary"
+    )
     empty = np.zeros(189, dtype=np.float32)
     report = {}
 
@@ -95,8 +108,9 @@ def main() -> int:
     from echo.pipeline.realtime import RealtimePipeline
 
     clock = {"now": 1000.0}
-    rt.time = types.SimpleNamespace(monotonic=lambda: clock["now"], perf_counter=real_time.perf_counter,
-                                    time=real_time.time, sleep=real_time.sleep)
+    rt.time = types.SimpleNamespace(
+        monotonic=lambda: clock["now"], perf_counter=real_time.perf_counter, time=real_time.time, sleep=real_time.sleep
+    )
     pipe = RealtimePipeline(model_path=None, config={"paths": {"model_dir": args.models}}, translate=False)
     session = pipe.create_session(language="isl")
     rows = []
@@ -119,7 +133,10 @@ def main() -> int:
     if args.save:
         meta_path = Path(args.models) / "isl_continuous.json"
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        meta.setdefault("real_sentences_eval", {})["+".join(args.split)] = {"dataset": "ISL-CSLTR (CC BY 4.0)", **report}
+        meta.setdefault("real_sentences_eval", {})["+".join(args.split)] = {
+            "dataset": "ISL-CSLTR (CC BY 4.0)",
+            **report,
+        }
         meta_path.write_text(json.dumps(meta, indent=1), encoding="utf-8")
     return 0
 

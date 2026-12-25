@@ -35,7 +35,7 @@ def embed(model, clips, aspects):
             keep.append(k)
     out = np.zeros((len(clips), 0), dtype=np.float32)
     if feats:
-        e = np.concatenate([model.predict(np.stack(feats[i:i + 256]))[1] for i in range(0, len(feats), 256)])
+        e = np.concatenate([model.predict(np.stack(feats[i : i + 256]))[1] for i in range(0, len(feats), 256)])
         out = np.full((len(clips), e.shape[1]), np.nan, dtype=np.float32)
         out[keep] = e
     return out
@@ -59,8 +59,11 @@ def main() -> int:
     test = np.where(split == "test")[0]
     # "People": real held-out signers when known, else random halves of the test set.
     people = sorted(set(signer[test].tolist()) - {""})
-    groups = [test[signer[test] == p] for p in people[: args.people]] if people else \
-        [rng.permutation(test) for _ in range(args.people)]
+    groups = (
+        [test[signer[test] == p] for p in people[: args.people]]
+        if people
+        else [rng.permutation(test) for _ in range(args.people)]
+    )
 
     thresholds = [0.70, 0.75, 0.80, 0.85, 0.90]
     stats = {t: defaultdict(int) for t in thresholds}
@@ -77,10 +80,10 @@ def main() -> int:
             v = list(rng.permutation(v))
             if w in taught:
                 ex_idx += v[: args.examples]
-                q_idx += v[args.examples:]
+                q_idx += v[args.examples :]
             else:
                 q_idx += v[:2]
-        clip = lambda i: fr[off[i]:off[i + 1]].astype(np.float32)  # noqa: E731
+        clip = lambda i: fr[off[i] : off[i + 1]].astype(np.float32)  # noqa: E731
         ex_e = embed(model, [clip(i) for i in ex_idx], [float(asp[i]) for i in ex_idx])
         q_e = embed(model, [clip(i) for i in q_idx], [float(asp[i]) for i in q_idx])
         ok = ~np.isnan(ex_e).any(axis=1)
@@ -105,9 +108,11 @@ def main() -> int:
     print("similarity  taught word recognised  wrong taught word  untaught clip matched")
     for t in thresholds:
         s = stats[t]
-        print(f"   {t:.2f}          {s['recognised'] / max(1, s['taught']):6.1%}"
-              f"               {s['wrong_taught'] / max(1, s['taught']):6.1%}"
-              f"              {s['false_alarm'] / max(1, s['untaught']):6.1%}")
+        print(
+            f"   {t:.2f}          {s['recognised'] / max(1, s['taught']):6.1%}"
+            f"               {s['wrong_taught'] / max(1, s['taught']):6.1%}"
+            f"              {s['false_alarm'] / max(1, s['untaught']):6.1%}"
+        )
     return 0
 
 

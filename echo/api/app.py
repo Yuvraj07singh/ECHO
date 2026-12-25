@@ -329,9 +329,7 @@ def create_app(
         approved_dir=paths.get("custom_data_dir", str(_PROJECT_ROOT / "data" / "custom")),
         pending_dir=paths["community_pending_dir"],
     )
-    app.state.contribution_limiter = RateLimiter(
-        int(config["api"]["contributions_per_hour"]), 3600.0
-    )
+    app.state.contribution_limiter = RateLimiter(int(config["api"]["contributions_per_hour"]), 3600.0)
     app.state.tts_limiter = RateLimiter(int(config["api"].get("tts_per_minute", 40)), 60.0)
 
     from echo.api.protection import Guard, Usage, content_security_policy, inline_script_hashes
@@ -366,8 +364,9 @@ def create_app(
         # Behind Cloud Run / Render the scheme comes from X-Forwarded-Proto (https).
         secure = request.url.scheme == "https"
         # Only Echo's own scripts may run: an injected <script> or a script from elsewhere is blocked.
-        response.headers.setdefault("Content-Security-Policy",
-                                    content_security_policy(host, secure, frame_ancestors, script_hashes))
+        response.headers.setdefault(
+            "Content-Security-Policy", content_security_policy(host, secure, frame_ancestors, script_hashes)
+        )
         if not frame_ancestors:
             response.headers.setdefault("X-Frame-Options", "DENY")
         if public:

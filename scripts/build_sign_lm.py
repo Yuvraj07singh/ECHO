@@ -30,9 +30,15 @@ from echo.pipeline.ctc_lm import NGramLM  # noqa: E402
 
 # Signs whose names aren't plain English words.
 ALIASES = {
-    "big_large": ["big", "large"], "small_little": ["small", "little"], "race_ethnicity": ["race", "ethnicity"],
-    "store_or_shop": ["store", "shop"], "street_or_road": ["street", "road"], "you_plural": ["you all"],
-    "ex_monsoon": ["monsoon"], "t_shirt": ["t shirt", "tshirt"], "cell_phone": ["cell phone", "phone", "mobile"],
+    "big_large": ["big", "large"],
+    "small_little": ["small", "little"],
+    "race_ethnicity": ["race", "ethnicity"],
+    "store_or_shop": ["store", "shop"],
+    "street_or_road": ["street", "road"],
+    "you_plural": ["you all"],
+    "ex_monsoon": ["monsoon"],
+    "t_shirt": ["t shirt", "tshirt"],
+    "cell_phone": ["cell phone", "phone", "mobile"],
 }
 
 
@@ -47,7 +53,7 @@ def sign_mapper(labels: list[str]):
         out, i = [], 0
         while i < len(words):
             for n in (3, 2, 1):
-                w = tuple(words[i:i + n])
+                w = tuple(words[i : i + n])
                 if len(w) < n:
                     continue
                 lab = phrase.get(w)
@@ -101,8 +107,10 @@ def main() -> int:
         non_commercial_reason="learned from iSign (CC BY-NC-SA)",
         left_out_test_sentences=skipped,
     )
-    print(f"{len(seqs):,} iSign sentences ({skipped} test sentences left out) -> {out} "
-          f"({out.stat().st_size / 1e6:.1f} MB)")
+    print(
+        f"{len(seqs):,} iSign sentences ({skipped} test sentences left out) -> {out} "
+        f"({out.stat().st_size / 1e6:.1f} MB)"
+    )
     return 0
 
 

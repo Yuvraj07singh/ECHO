@@ -20,7 +20,7 @@ linguistics and the blendshape channels measure them directly.
 from __future__ import annotations
 
 from collections import deque
-from typing import Any, Optional
+from typing import Any
 
 import numpy as np
 
@@ -28,10 +28,24 @@ __all__ = ["FACE_CHANNELS", "ExpressionReader", "WH_SIGNS", "parse_face_vector"]
 
 # Order matters: the browser sends exactly these, in this order.
 FACE_CHANNELS = [
-    "browInnerUp", "browOuterUpLeft", "browOuterUpRight", "browDownLeft", "browDownRight",
-    "eyeWideLeft", "eyeWideRight", "eyeSquintLeft", "eyeSquintRight",
-    "mouthSmileLeft", "mouthSmileRight", "mouthFrownLeft", "mouthFrownRight",
-    "jawOpen", "mouthPucker", "cheekPuff", "noseSneerLeft", "noseSneerRight",
+    "browInnerUp",
+    "browOuterUpLeft",
+    "browOuterUpRight",
+    "browDownLeft",
+    "browDownRight",
+    "eyeWideLeft",
+    "eyeWideRight",
+    "eyeSquintLeft",
+    "eyeSquintRight",
+    "mouthSmileLeft",
+    "mouthSmileRight",
+    "mouthFrownLeft",
+    "mouthFrownRight",
+    "jawOpen",
+    "mouthPucker",
+    "cheekPuff",
+    "noseSneerLeft",
+    "noseSneerRight",
 ]
 _IX = {n: i for i, n in enumerate(FACE_CHANNELS)}
 
@@ -48,7 +62,7 @@ _JAW = 0.25
 _SNEER = 0.15
 
 
-def parse_face_vector(value: Any) -> Optional[np.ndarray]:
+def parse_face_vector(value: Any) -> np.ndarray | None:
     """Validate the browser's blendshape list; None if absent or malformed."""
     if not isinstance(value, list) or len(value) != len(FACE_CHANNELS):
         return None
@@ -68,14 +82,14 @@ def _pair(v: np.ndarray, a: str, b: str) -> float:
 class ExpressionReader:
     """Tracks one signer's face and names the expression over a sign."""
 
-    BASELINE_RATE = 0.03   # how fast the resting face is learned (per idle frame)
-    WINDOW = 90            # frames of face kept (~3 s)
+    BASELINE_RATE = 0.03  # how fast the resting face is learned (per idle frame)
+    WINDOW = 90  # frames of face kept (~3 s)
 
     def __init__(self) -> None:
         self.reset()
 
     def reset(self) -> None:
-        self._baseline: Optional[np.ndarray] = None
+        self._baseline: np.ndarray | None = None
         self._idle_frames = 0
         self._recent: deque[np.ndarray] = deque(maxlen=self.WINDOW)
 
@@ -83,7 +97,7 @@ class ExpressionReader:
     def calibrated(self) -> bool:
         return self._baseline is not None and self._idle_frames >= 10
 
-    def feed(self, face: Optional[np.ndarray], signing: bool) -> None:
+    def feed(self, face: np.ndarray | None, signing: bool) -> None:
         """Add one frame's blendshapes (None = no face seen)."""
         if face is None:
             return
@@ -96,7 +110,7 @@ class ExpressionReader:
             self._idle_frames += 1
         self._recent.append(face)
 
-    def read(self, frames: int, sign: str = "") -> Optional[dict[str, Any]]:
+    def read(self, frames: int, sign: str = "") -> dict[str, Any] | None:
         """Expression over the last ``frames`` frames (the sign just made).
 
         Returns ``{"mood": ..., "question": ..., "cues": {...}}`` or None when
@@ -138,8 +152,11 @@ class ExpressionReader:
             question = "yesno"
 
         cues = {
-            "brows_up": round(brows_up, 3), "brows_down": round(brows_down, 3),
-            "smile": round(smile, 3), "frown": round(frown, 3),
-            "eyes_wide": round(eyes_wide, 3), "mouth_open": round(jaw, 3),
+            "brows_up": round(brows_up, 3),
+            "brows_down": round(brows_down, 3),
+            "smile": round(smile, 3),
+            "frown": round(frown, 3),
+            "eyes_wide": round(eyes_wide, 3),
+            "mouth_open": round(jaw, 3),
         }
         return {"mood": mood, "question": question, "cues": cues, "calibrated": self.calibrated}

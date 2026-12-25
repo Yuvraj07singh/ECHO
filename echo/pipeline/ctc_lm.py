@@ -16,8 +16,8 @@ from __future__ import annotations
 import json
 import math
 from collections import defaultdict
+from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import Iterable, Sequence
 
 import numpy as np
 
@@ -38,25 +38,28 @@ class NGramLM:
         self._cache: dict[tuple[tuple[str, ...], str], float] = {}
 
     @classmethod
-    def train(cls, sequences: Iterable[Sequence[str]], order: int, vocab: Sequence[str]) -> "NGramLM":
+    def train(cls, sequences: Iterable[Sequence[str]], order: int, vocab: Sequence[str]) -> NGramLM:
         counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
         for seq in sequences:
             toks = [BOS] * (order - 1) + list(seq) + [EOS]
             for i in range(order - 1, len(toks)):
                 for k in range(order):  # contexts of length 0..order-1
-                    ctx = "\x1f".join(toks[i - k:i])
+                    ctx = "\x1f".join(toks[i - k : i])
                     counts[ctx][toks[i]] += 1
         return cls(order, vocab, {c: dict(n) for c, n in counts.items()})
 
-    def pruned(self, min_total: int = 2, keep_short: int = 2) -> "NGramLM":
+    def pruned(self, min_total: int = 2, keep_short: int = 2) -> NGramLM:
         """Drop long contexts seen fewer than *min_total* times (most of the size, little of the value)."""
-        keep = {c: n for c, n in self.counts.items()
-                if (c.count("\x1f") + 1 if c else 0) <= keep_short or sum(n.values()) >= min_total}
+        keep = {
+            c: n
+            for c, n in self.counts.items()
+            if (c.count("\x1f") + 1 if c else 0) <= keep_short or sum(n.values()) >= min_total
+        }
         return NGramLM(self.order, self.vocab, keep)
 
     def logp(self, context: Sequence[str], token: str) -> float:
         """Natural-log probability of *token* after *context*."""
-        ctx = tuple(context[-(self.order - 1):]) if self.order > 1 else ()
+        ctx = tuple(context[-(self.order - 1) :]) if self.order > 1 else ()
         if len(ctx) < self.order - 1:
             ctx = (BOS,) * (self.order - 1 - len(ctx)) + ctx
         key = (ctx, token)
@@ -65,7 +68,7 @@ class NGramLM:
             return hit
         p = 1.0 / self.V
         for k in range(0, self.order):  # shortest context first, then refine
-            c = "\x1f".join(ctx[len(ctx) - k:]) if k else ""
+            c = "\x1f".join(ctx[len(ctx) - k :]) if k else ""
             nxt = self.counts.get(c)
             if not nxt:
                 continue
@@ -78,11 +81,15 @@ class NGramLM:
         return lp
 
     def to_json(self, path: str | Path, **extra) -> None:
-        Path(path).write_text(json.dumps({"order": self.order, "vocab": self.vocab, "counts": self.counts,
-                                          **extra}, separators=(",", ":")), encoding="utf-8")
+        Path(path).write_text(
+            json.dumps(
+                {"order": self.order, "vocab": self.vocab, "counts": self.counts, **extra}, separators=(",", ":")
+            ),
+            encoding="utf-8",
+        )
 
     @classmethod
-    def from_json(cls, path: str | Path) -> "NGramLM":
+    def from_json(cls, path: str | Path) -> NGramLM:
         d = json.loads(Path(path).read_text(encoding="utf-8"))
         return cls(int(d["order"]), d["vocab"], d["counts"])
 

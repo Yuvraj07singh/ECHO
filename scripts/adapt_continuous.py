@@ -34,11 +34,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from train_continuous import MAX_FRAMES, OTHER, SentenceDataset, edit_distance, frames_file, greedy_words, make_sentence  # noqa: E402
+from train_sequence import augment_frames  # noqa: E402
+
 from echo.pipeline.personal import cut_signs  # noqa: E402
 from echo.pipeline.sequence import clip_features, feature_dim  # noqa: E402
-from train_continuous import (MAX_FRAMES, OTHER, SentenceDataset, edit_distance, frames_file,  # noqa: E402
-                              greedy_words, make_sentence)
-from train_sequence import augment_frames  # noqa: E402
 
 SPELLED = re.compile(r"^([A-Za-z]-)+[A-Za-z]$")  # Y-U-V-R-A-J
 
@@ -92,17 +92,17 @@ def main() -> int:
     ap.add_argument("--steps", type=int, default=1200)
     ap.add_argument("--batch", type=int, default=24)
     ap.add_argument("--lr", type=float, default=3e-4)
-    ap.add_argument("--max-general-loss", type=float, default=0.03,
-                    help="largest allowed rise in word error on signers never seen")
+    ap.add_argument(
+        "--max-general-loss", type=float, default=0.03, help="largest allowed rise in word error on signers never seen"
+    )
     ap.add_argument("--check-sentences", type=int, default=300)
     ap.add_argument("--no-save", action="store_true")
     ap.add_argument("--seed", type=int, default=7)
     args = ap.parse_args()
 
     import torch
-    from torch import nn
-
     import train_fingerspelling as tf
+    from torch import nn
     from train_fingerspelling import build_model, collate
 
     tf.MAX_FRAMES = MAX_FRAMES
@@ -141,9 +141,11 @@ def main() -> int:
     held = {g[-1] for g in groups.values() if len(g) >= 2}
     train_items = [it for i, it in enumerate(items) if i not in held]
     check_items = [it for i, it in enumerate(items) if i in held]
-    print(f"{len(items)} takes ({sum(it['kind'] == 'sentence' for it in items)} sentences); "
-          f"{len(groups)} different signs/sentences; new words: {new_words or 'none'}; "
-          f"{len(check_items)} takes held back to check")
+    print(
+        f"{len(items)} takes ({sum(it['kind'] == 'sentence' for it in items)} sentences); "
+        f"{len(groups)} different signs/sentences; new words: {new_words or 'none'}; "
+        f"{len(check_items)} takes held back to check"
+    )
 
     # --- the base dataset (so Echo keeps everyone else's signing) ----------
     dataset = base_meta.get("dataset", "include" if lang == "isl" else "asl-signs")
@@ -163,18 +165,23 @@ def main() -> int:
     if (ROOT / "data/datasets" / f"{OTHER[dataset]}.npz").exists():
         op, od = frames_file(OTHER[dataset])
         other = (op, od["offsets"], np.where(od["split"] == "train")[0], od["aspect"])
-    general = SentenceDataset((src_path, d["offsets"]), other, groups_of("train"), y, 10**9, d["aspect"],
-                              use_face, True, args.seed)
-    test = SentenceDataset((src_path, d["offsets"]), other, groups_of("test"), y, args.check_sentences,
-                           d["aspect"], use_face, False, 999)
+    general = SentenceDataset(
+        (src_path, d["offsets"]), other, groups_of("train"), y, 10**9, d["aspect"], use_face, True, args.seed
+    )
+    test = SentenceDataset(
+        (src_path, d["offsets"]), other, groups_of("test"), y, args.check_sentences, d["aspect"], use_face, False, 999
+    )
     test_set = [test.sample(k) for k in range(args.check_sentences)]
     data_frames = np.load(src_path, mmap_mode="r")
     pool = np.where((split == "train") & (y >= 0))[0]
 
     def dataset_clip(rng):
         i = int(rng.choice(pool))
-        return (np.asarray(data_frames[d["offsets"][i]:d["offsets"][i + 1]], dtype=np.float32),
-                float(d["aspect"][i]), int(y[i]) + 1)
+        return (
+            np.asarray(data_frames[d["offsets"][i] : d["offsets"][i + 1]], dtype=np.float32),
+            float(d["aspect"][i]),
+            int(y[i]) + 1,
+        )
 
     signs = [it for it in train_items if it["kind"] == "sign"]
     sentences = [it for it in train_items if it["kind"] == "sentence"]
@@ -224,16 +231,15 @@ def main() -> int:
     for k in ("head.2.weight", "head.2.bias"):
         old = state[k]
         new = own[k].clone()
-        new[:old.shape[0]] = old
+        new[: old.shape[0]] = old
         if old.shape[0] < new.shape[0]:
             if k.endswith("weight"):
-                new[old.shape[0]:] = old[1:].mean(0, keepdim=True)  # like an average word
+                new[old.shape[0] :] = old[1:].mean(0, keepdim=True)  # like an average word
             else:
-                new[old.shape[0]:] = old[1:].mean() - 2.0  # start unsure
+                new[old.shape[0] :] = old[1:].mean() - 2.0  # start unsure
         state[k] = new
     model.load_state_dict(state)
     model.to(dev)
-    base_state = {k: v.clone() for k, v in model.state_dict().items()}
 
     def run(fr_list):
         model.eval()
@@ -261,8 +267,7 @@ def main() -> int:
         else:  # the held-back take, flowing among signs of people never seen
             fr0, a0, _ = test.sample(int(check_rng.integers(10**6)))
             fr = make_sentence([it["frames"]], [it["aspect"]], check_rng)
-            check_set.append((np.concatenate([fr, fr0]) if len(fr0) else fr, it["aspect"],
-                              [it["ids"][0] + 1]))
+            check_set.append((np.concatenate([fr, fr0]) if len(fr0) else fr, it["aspect"], [it["ids"][0] + 1]))
 
     def personal_caught():
         if not check_set:
@@ -276,8 +281,11 @@ def main() -> int:
         return hit / max(1, tot)
 
     before_general, before_mine = general_wer(), personal_caught()
-    print(f"before: word error on signers never seen {before_general:.3f}; "
-          f"your held-back takes caught {before_mine if before_mine is None else round(before_mine, 3)}", flush=True)
+    print(
+        f"before: word error on signers never seen {before_general:.3f}; "
+        f"your held-back takes caught {before_mine if before_mine is None else round(before_mine, 3)}",
+        flush=True,
+    )
 
     # --- fine-tune ----------------------------------------------------------
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
@@ -310,12 +318,17 @@ def main() -> int:
             print(f"step {step + 1}/{args.steps}  loss {float(loss):.3f}  ({time.time() - t0:.0f}s)", flush=True)
 
     after_general, after_mine = general_wer(), personal_caught()
-    print(f"after:  word error on signers never seen {after_general:.3f}; "
-          f"your held-back takes caught {after_mine if after_mine is None else round(after_mine, 3)}")
+    print(
+        f"after:  word error on signers never seen {after_general:.3f}; "
+        f"your held-back takes caught {after_mine if after_mine is None else round(after_mine, 3)}"
+    )
     report = {
-        "takes": len(items), "sentences": sum(it["kind"] == "sentence" for it in items),
-        "new_words": new_words, "steps": args.steps,
-        "general_word_error_before": round(before_general, 4), "general_word_error_after": round(after_general, 4),
+        "takes": len(items),
+        "sentences": sum(it["kind"] == "sentence" for it in items),
+        "new_words": new_words,
+        "steps": args.steps,
+        "general_word_error_before": round(before_general, 4),
+        "general_word_error_after": round(after_general, 4),
         "held_back_takes_caught_before": None if before_mine is None else round(before_mine, 4),
         "held_back_takes_caught_after": None if after_mine is None else round(after_mine, 4),
         "adapted_at": time.strftime("%Y-%m-%d %H:%M"),
@@ -335,16 +348,25 @@ def main() -> int:
         shutil.copy2(model_path.with_suffix(suffix), backup / model_path.with_suffix(suffix).name)
     model = model.cpu().eval()
     tmp = model_path.with_name(model_path.stem + ".adapting.onnx")
-    torch.onnx.export(model, (torch.zeros(1, 120, feature_dim()),), str(tmp), input_names=["x"],
-                      output_names=["logp"], dynamic_axes={"x": {0: "n", 1: "t"}, "logp": {0: "n", 1: "t2"}},
-                      opset_version=17, dynamo=False)
+    torch.onnx.export(
+        model,
+        (torch.zeros(1, 120, feature_dim()),),
+        str(tmp),
+        input_names=["x"],
+        output_names=["logp"],
+        dynamic_axes={"x": {0: "n", 1: "t"}, "logp": {0: "n", 1: "t2"}},
+        opset_version=17,
+        dynamo=False,
+    )
     meta = dict(base_meta)
     meta["labels"] = names
     meta["personal"] = report
     tmp.replace(model_path)
     model_path.with_suffix(".json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
-    torch.save({"state_dict": model.state_dict(), "labels": names, "dim": ck["dim"], "layers": ck["layers"]},
-               ROOT / "data/checkpoints" / f"{lang}_continuous_personal.pt")
+    torch.save(
+        {"state_dict": model.state_dict(), "labels": names, "dim": ck["dim"], "layers": ck["layers"]},
+        ROOT / "data/checkpoints" / f"{lang}_continuous_personal.pt",
+    )
     print(f"saved {model_path} (previous one in {backup})")
     print(json.dumps(report))
     return 0

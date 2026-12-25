@@ -61,8 +61,16 @@ def main() -> int:
     items = []  # (kind, ref, label, signer, split, aspect)
     po = pop["offsets"]
     for i, lab in enumerate(pop["labels"].tolist()):
-        items.append(("pop", (int(po[i]), int(po[i + 1])), SAME.get(lab, lab), "popsign:" + str(pop["signer"][i]),
-                      str(pop["split"][i]), float(pop["aspect"][i])))
+        items.append(
+            (
+                "pop",
+                (int(po[i]), int(po[i + 1])),
+                SAME.get(lab, lab),
+                "popsign:" + str(pop["signer"][i]),
+                str(pop["split"][i]),
+                float(pop["aspect"][i]),
+            )
+        )
     with zipfile.ZipFile(args.zip) as z:
         rows = read_splits(z)
     per_sign_test: dict[str, int] = {}
@@ -103,6 +111,7 @@ def main() -> int:
     # one name per word across sets (PopSign / Citizen spelling wins)
     def key(w):
         return "".join(ch for ch in w.lower() if ch not in "_- ")
+
     canon: dict[str, str] = {}
     for it in items:
         canon.setdefault(key(it[2]), it[2])
@@ -113,20 +122,23 @@ def main() -> int:
         if it[4] == "train":
             train_n[it[2]] = train_n.get(it[2], 0) + 1
     items = [it for it in items if train_n.get(it[2], 0) >= args.min_train_clips]
-    print(f"{len(items):,} clips: PopSign {sum(it[0] == 'pop' for it in items):,}, "
-          f"ASL Citizen {sum(it[0] == 'cit' for it in items):,} (of {n_cit:,} extracted), "
-          + "".join(f"{n} {sum(it[0] == n for it in items):,}, " for n in extra_sets) +
-          f"spelling {sum(it[0] == 'spell' for it in items):,}; {len(train_n):,} signs", flush=True)
+    print(
+        f"{len(items):,} clips: PopSign {sum(it[0] == 'pop' for it in items):,}, "
+        f"ASL Citizen {sum(it[0] == 'cit' for it in items):,} (of {n_cit:,} extracted), "
+        + "".join(f"{n} {sum(it[0] == n for it in items):,}, " for n in extra_sets)
+        + f"spelling {sum(it[0] == 'spell' for it in items):,}; {len(train_n):,} signs",
+        flush=True,
+    )
 
     # --- lengths, then frames straight to disk ------------------------------
     def load(it):
         kind, ref = it[0], it[1]
         if kind == "pop":
-            return np.asarray(pop_frames[ref[0]:ref[1]]), it[5]
+            return np.asarray(pop_frames[ref[0] : ref[1]]), it[5]
         if kind == "spell":
             return np.asarray(ref, dtype=np.float16), it[5]
         if kind in extra_sets:
-            return np.asarray(extra_sets[kind][ref[0]:ref[1]]), it[5]
+            return np.asarray(extra_sets[kind][ref[0] : ref[1]]), it[5]
         d = np.load(ref, allow_pickle=False)
         return d["frames"], float(d["aspect"])
 
@@ -144,19 +156,28 @@ def main() -> int:
     mm = np.lib.format.open_memmap(tmp, mode="w+", dtype=np.float16, shape=(int(offsets[-1]), 189))
     for k, it in enumerate(keep):
         fr, _ = load(it)
-        mm[offsets[k]:offsets[k + 1]] = fr.astype(np.float16)
+        mm[offsets[k] : offsets[k + 1]] = fr.astype(np.float16)
         if (k + 1) % 20000 == 0:
             print(f"  {k + 1:,}/{len(keep):,} clips written", flush=True)
     mm.flush()
     del mm
     labels = np.array([it[2] for it in keep])
     split = np.array([it[4] for it in keep])
-    np.savez(out, offsets=offsets, labels=labels, signer=np.array([it[3] for it in keep]), split=split,
-             aspect=np.array(aspects, dtype=np.float32), source=np.array([it[0] for it in keep]),
-             non_commercial=np.array(True))
+    np.savez(
+        out,
+        offsets=offsets,
+        labels=labels,
+        signer=np.array([it[3] for it in keep]),
+        split=split,
+        aspect=np.array(aspects, dtype=np.float32),
+        source=np.array([it[0] for it in keep]),
+        non_commercial=np.array(True),
+    )
     tmp.replace(frames_out)  # after the .npz, so the frames file is the newer one
-    print(f"wrote {out} + {frames_out.name}: {len(keep):,} clips, {len(set(labels.tolist())):,} signs, "
-          f"{int((split == 'train').sum()):,} train / {int((split == 'test').sum()):,} test")
+    print(
+        f"wrote {out} + {frames_out.name}: {len(keep):,} clips, {len(set(labels.tolist())):,} signs, "
+        f"{int((split == 'train').sum()):,} train / {int((split == 'test').sum()):,} test"
+    )
     return 0
 
 

@@ -65,8 +65,7 @@ def _save(out: Path, clips, labels, signer, split, aspect) -> None:
         split=np.array(split),
         aspect=np.array(aspect, dtype=np.float32),
     )
-    print(f"Wrote {len(clips):,} clips, {offsets[-1]:,} frames, "
-          f"{len(set(labels))} signs -> {out}")
+    print(f"Wrote {len(clips):,} clips, {offsets[-1]:,} frames, {len(set(labels))} signs -> {out}")
 
 
 def prepare_include(root: Path, out: Path) -> None:
@@ -98,7 +97,7 @@ def prepare_include(root: Path, out: Path) -> None:
                 pts[:, :, :2] /= norm[:2]
                 present = np.any(src[:, :, :2] != 0, axis=(1, 2))
                 pts[~present] = 0.0
-                frames[:, start:start + 63] = pts.reshape(T, 63)
+                frames[:, start : start + 63] = pts.reshape(T, 63)
             pose = kp[:, POSE_IDS].copy()
             pose[:, :, :2] /= norm[:2]
             frames[:, 126:159] = pose.reshape(T, 33)
@@ -154,8 +153,7 @@ def prepare_asl_signs(root: Path, out: Path, holdout: int) -> None:
             types = first["type"].to_numpy()
             idx = first["landmark_index"].to_numpy()
             pick = []
-            for t, ids in (("left_hand", range(21)), ("right_hand", range(21)),
-                           ("pose", POSE_IDS), ("face", FACE_IDS)):
+            for t, ids in (("left_hand", range(21)), ("right_hand", range(21)), ("pose", POSE_IDS), ("face", FACE_IDS)):
                 for k in ids:
                     pick.append(int(np.where((types == t) & (idx == k))[0][0]))
             lm_index = np.array(pick)
@@ -201,8 +199,13 @@ def prepare_fingerspelling(root: Path, out: Path, holdout_frac: float = 0.1) -> 
         for k in ids:
             cols += [f"x_{part}_{k}", f"y_{part}_{k}", f"z_{part}_{k}"]
 
-    files = sorted({p.name.split(".")[0] for p in (root / "train_landmarks").glob("*.parquet*")
-                    if not p.name.endswith(".kaggle-partial")})
+    files = sorted(
+        {
+            p.name.split(".")[0]
+            for p in (root / "train_landmarks").glob("*.parquet*")
+            if not p.name.endswith(".kaggle-partial")
+        }
+    )
     print(f"{len(files)} landmark files; {len(people)} signers, {len(test_people)} held out")
     clips, phrases, signer, split = [], [], [], []
     tmp = Path(tempfile.mkdtemp(prefix="echo-fs-", dir="data"))

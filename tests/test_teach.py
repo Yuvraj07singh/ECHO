@@ -51,6 +51,7 @@ def _teach(ws, label, clip, seq):
     return ws.receive_json(), seq
 
 
+@pytest.mark.models
 @pytest.mark.skipif(not FIXTURE.exists(), reason="needs the recorded ISL clips")
 def test_teach_a_new_word_then_it_is_recognised_and_others_are_not_hijacked():
     clips = np.load(FIXTURE)
@@ -79,10 +80,22 @@ def test_teach_a_new_word_then_it_is_recognised_and_others_are_not_hijacked():
         ws.receive_json()
         said, seq = _play(ws, clips["thin"], 0)
         assert said == ["thin"], said  # not taught in this session
-        item = {"label": "Yuvraj", "language": "isl", "model": taught[0]["model"],
-                "embeddings": [t["embedding"] for t in taught]}
-        ws.send_text(json.dumps({"personal": [item, {"label": "<script>", "language": "isl",
-                                                     "model": "x", "embeddings": [[0.0] * 256]}]}))
+        item = {
+            "label": "Yuvraj",
+            "language": "isl",
+            "model": taught[0]["model"],
+            "embeddings": [t["embedding"] for t in taught],
+        }
+        ws.send_text(
+            json.dumps(
+                {
+                    "personal": [
+                        item,
+                        {"label": "<script>", "language": "isl", "model": "x", "embeddings": [[0.0] * 256]},
+                    ]
+                }
+            )
+        )
         assert ws.receive_json() == {"type": "personal", "loaded": 1, "skipped": 1}
         said, seq = _play(ws, clips["thin"], seq)
         assert said == ["Yuvraj"], said
@@ -94,8 +107,13 @@ def test_teach_a_new_word_then_it_is_recognised_and_others_are_not_hijacked():
 
 def test_teach_rejects_bad_input():
     with _client() as client, client.websocket_connect("/ws/translate", headers=ORIGIN) as ws:
-        for bad in ({"action": "start", "label": "<b>x</b>"}, {"action": "start", "label": ""},
-                    {"action": "stop"}, {"action": "explode"}, "start"):
+        for bad in (
+            {"action": "start", "label": "<b>x</b>"},
+            {"action": "start", "label": ""},
+            {"action": "stop"},
+            {"action": "explode"},
+            "start",
+        ):
             ws.send_text(json.dumps({"teach": bad}))
             assert ws.receive_json()["status"] == "error", bad
         ws.send_text(json.dumps({"personal": "lots"}))
@@ -123,6 +141,7 @@ def test_session_signs_limits():
             clean_label(bad)
 
 
+@pytest.mark.models
 @pytest.mark.skipif(not FIXTURE.exists(), reason="needs the recorded ISL clips")
 def test_correcting_a_sign_teaches_this_persons_version():
     clips = np.load(FIXTURE)

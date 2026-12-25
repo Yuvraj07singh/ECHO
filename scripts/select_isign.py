@@ -23,9 +23,82 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-STOP = set("the a an to in of that on it this he she they you have be with is are was were and or for at by as from "
-           "i we his her their its my your our me him them us do does did not no so but if then there here what which "
-           "who when where how why will would can could should may might must has had been being am".split())
+STOP = set(
+    [
+        "the",
+        "a",
+        "an",
+        "to",
+        "in",
+        "of",
+        "that",
+        "on",
+        "it",
+        "this",
+        "he",
+        "she",
+        "they",
+        "you",
+        "have",
+        "be",
+        "with",
+        "is",
+        "are",
+        "was",
+        "were",
+        "and",
+        "or",
+        "for",
+        "at",
+        "by",
+        "as",
+        "from",
+        "i",
+        "we",
+        "his",
+        "her",
+        "their",
+        "its",
+        "my",
+        "your",
+        "our",
+        "me",
+        "him",
+        "them",
+        "us",
+        "do",
+        "does",
+        "did",
+        "not",
+        "no",
+        "so",
+        "but",
+        "if",
+        "then",
+        "there",
+        "here",
+        "what",
+        "which",
+        "who",
+        "when",
+        "where",
+        "how",
+        "why",
+        "will",
+        "would",
+        "can",
+        "could",
+        "should",
+        "may",
+        "might",
+        "must",
+        "has",
+        "had",
+        "been",
+        "being",
+        "am",
+    ]
+)
 
 
 def known_words() -> set[str]:
@@ -46,7 +119,9 @@ def main() -> int:
 
     content = known_words()
     rows = []
-    for r in csv.DictReader(open(args.csv, encoding="utf-8")):
+    with open(args.csv, encoding="utf-8") as fh:
+        csv_rows = list(csv.DictReader(fh))
+    for r in csv_rows:
         toks = re.findall(r"[a-z]+", r["text"].lower())
         if 2 <= len(toks) <= 12:
             k = {t for t in toks if t in content}
@@ -55,7 +130,7 @@ def main() -> int:
     avail = Counter(t for _, _, k in rows for t in k)
     chosen: dict[str, str] = {}
     got = Counter()
-    for uid, text, k in rows:            # every sentence with 2+ known words
+    for uid, text, k in rows:  # every sentence with 2+ known words
         if len(k) >= 2:
             chosen[uid] = text
             got.update(k)
@@ -65,9 +140,11 @@ def main() -> int:
             got.update(k)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(chosen, ensure_ascii=False), encoding="utf-8")
-    print(f"{len(chosen):,} of {len(rows):,} candidate sentences chosen; known words covered "
-          f"{sum(1 for t in content if got[t] > 0)}/{len(content)}, with 30+ sentences: "
-          f"{sum(1 for t in content if got[t] >= 30)}")
+    print(
+        f"{len(chosen):,} of {len(rows):,} candidate sentences chosen; known words covered "
+        f"{sum(1 for t in content if got[t] > 0)}/{len(content)}, with 30+ sentences: "
+        f"{sum(1 for t in content if got[t] >= 30)}"
+    )
     return 0
 
 

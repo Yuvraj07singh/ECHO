@@ -10,13 +10,12 @@ extensible callback mechanism.
 from __future__ import annotations
 
 import time
-from typing import Callable, Optional
+from collections.abc import Callable
 
 import cv2
 import numpy as np
 
-
-FrameCallback = Callable[[np.ndarray], Optional[np.ndarray]]
+FrameCallback = Callable[[np.ndarray], np.ndarray | None]
 
 
 class CameraHandler:
@@ -48,7 +47,7 @@ class CameraHandler:
         self.fps = fps
         self.flip = flip
 
-        self._cap: Optional[cv2.VideoCapture] = None
+        self._cap: cv2.VideoCapture | None = None
         self._callbacks: list[FrameCallback] = []
 
         # FPS tracking
@@ -60,7 +59,7 @@ class CameraHandler:
     # Lifecycle
     # ------------------------------------------------------------------
 
-    def open(self) -> "CameraHandler":
+    def open(self) -> CameraHandler:
         """Open the camera device.  Returns *self* for chaining."""
         self._cap = cv2.VideoCapture(self.device_index)
         if not self._cap.isOpened():
@@ -83,7 +82,7 @@ class CameraHandler:
         return self._cap is not None and self._cap.isOpened()
 
     # Context-manager support
-    def __enter__(self) -> "CameraHandler":
+    def __enter__(self) -> CameraHandler:
         return self.open()
 
     def __exit__(self, *_: object) -> None:
@@ -93,7 +92,7 @@ class CameraHandler:
     # Frame reading
     # ------------------------------------------------------------------
 
-    def read(self) -> Optional[np.ndarray]:
+    def read(self) -> np.ndarray | None:
         """Read a single frame, apply flip and resize, run callbacks.
 
         Returns
@@ -164,7 +163,4 @@ class CameraHandler:
 
     def __repr__(self) -> str:
         state = "open" if self.is_opened else "closed"
-        return (
-            f"CameraHandler(device={self.device_index}, "
-            f"{self.width}×{self.height}@{self.fps}fps, {state})"
-        )
+        return f"CameraHandler(device={self.device_index}, {self.width}×{self.height}@{self.fps}fps, {state})"

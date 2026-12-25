@@ -47,8 +47,12 @@ def to_frames(df) -> np.ndarray:
     fr = df["frame"].to_numpy() - int(df["frame"].min())
     idx = df["landmark_index"].to_numpy()
     typ = df["type"].to_numpy()
-    for name, start, ids in (("left_hand", 0, None), ("right_hand", 63, None),
-                             ("pose", 126, POSE_IDS), ("face", 159, FACE_IDS)):
+    for name, start, ids in (
+        ("left_hand", 0, None),
+        ("right_hand", 63, None),
+        ("pose", 126, POSE_IDS),
+        ("face", 159, FACE_IDS),
+    ):
         m = typ == name
         if not m.any():
             continue
@@ -62,12 +66,12 @@ def to_frames(df) -> np.ndarray:
             pos = {v: k for k, v in enumerate(ids)}
             for k_src, k_dst in pos.items():
                 s = i == k_src
-                out[f[s], start + 3 * k_dst:start + 3 * k_dst + 3] = p[s]
+                out[f[s], start + 3 * k_dst : start + 3 * k_dst + 3] = p[s]
     # a hand seen in only some points of a frame is not seen
     for start in (0, 63):
-        h = out[:, start:start + 63].reshape(T, 21, 3)
+        h = out[:, start : start + 63].reshape(T, 21, 3)
         bad = np.any(h[:, :, :2] == 0, axis=(1, 2)) & np.any(h[:, :, :2] != 0, axis=(1, 2))
-        out[bad, start:start + 63] = 0
+        out[bad, start : start + 63] = 0
     return out
 
 
@@ -109,13 +113,21 @@ def main() -> int:
     offsets[1:] = np.cumsum([len(c) for c in clips])
     if out.exists() and not (out.with_name("include-openhands.npz")).exists():
         shutil.copy2(out, out.with_name("include-openhands.npz"))
-    np.savez(out, frames=np.concatenate(clips).astype(np.float16), offsets=offsets, labels=np.array(labels),
-             signer=np.array([""] * len(clips)), split=np.array(split),
-             aspect=np.full(len(clips), a, np.float32))
+    np.savez(
+        out,
+        frames=np.concatenate(clips).astype(np.float16),
+        offsets=offsets,
+        labels=np.array(labels),
+        signer=np.array([""] * len(clips)),
+        split=np.array(split),
+        aspect=np.full(len(clips), a, np.float32),
+    )
     sp = np.array(split)
-    print(f"wrote {out}: {len(clips)} clips, {len(set(labels))} words ({len(set(labels) & set(old))} in the old "
-          f"vocabulary), {int((sp == 'train').sum())} train / {int((sp == 'test').sum())} test, "
-          f"camera height/width {a:.3f}; {unmatched} files not in the official split")
+    print(
+        f"wrote {out}: {len(clips)} clips, {len(set(labels))} words ({len(set(labels) & set(old))} in the old "
+        f"vocabulary), {int((sp == 'train').sum())} train / {int((sp == 'test').sum())} test, "
+        f"camera height/width {a:.3f}; {unmatched} files not in the official split"
+    )
     return 0
 
 

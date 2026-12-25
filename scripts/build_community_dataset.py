@@ -54,8 +54,9 @@ def main() -> int:
     ap.add_argument("--models", default="models", help="folder with <language>_signs.json (the vocabulary)")
     ap.add_argument("--out", default="", help="default data/datasets/community-<language>.npz")
     ap.add_argument("--test-share", type=float, default=0.2, help="share of contributors held out for testing")
-    ap.add_argument("--include-private", action="store_true",
-                    help="also use recordings that were not shared (local models only)")
+    ap.add_argument(
+        "--include-private", action="store_true", help="also use recordings that were not shared (local models only)"
+    )
     args = ap.parse_args()
 
     meta_path = Path(args.models) / f"{args.language}_signs.json"
@@ -96,7 +97,7 @@ def main() -> int:
         if span is None or span[1] - span[0] < 8:
             skipped["no sign found"] += 1
             continue
-        clips.append(frames[span[0]:span[1]])
+        clips.append(frames[span[0] : span[1]])
         labels.append(label)
         people.append(str(meta.get("contributor") or meta.get("contributor_id") or jp.stem))
         aspects.append(aspect)
@@ -104,7 +105,7 @@ def main() -> int:
     for why, n in skipped.most_common():
         print(f"skipped {n:4d}: {why}")
     if not clips:
-        print("No usable recordings yet. Record some on /contribute (\"Copy a sign\").")
+        print('No usable recordings yet. Record some on /contribute ("Copy a sign").')
         return 1
 
     split = np.array(["test" if is_test_person(p, args.test_share) else "train" for p in people])
@@ -114,13 +115,19 @@ def main() -> int:
     offsets = np.concatenate([[0], np.cumsum(lens)]).astype(np.int64)
     out.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(
-        out, frames=np.concatenate(clips).astype(np.float16), offsets=offsets,
-        labels=np.array(labels), signer=np.array(people), split=split,
+        out,
+        frames=np.concatenate(clips).astype(np.float16),
+        offsets=offsets,
+        labels=np.array(labels),
+        signer=np.array(people),
+        split=split,
         aspect=np.array(aspects, dtype=np.float32),
     )
     per = Counter(labels)
-    print(f"Wrote {out}: {len(clips)} clips, {len(per)} signs, {len(set(people))} contributors, "
-          f"{int((split == 'test').sum())} test clips")
+    print(
+        f"Wrote {out}: {len(clips)} clips, {len(per)} signs, {len(set(people))} contributors, "
+        f"{int((split == 'test').sum())} test clips"
+    )
     print("most recorded:", ", ".join(f"{w} {n}" for w, n in per.most_common(8)))
     return 0
 

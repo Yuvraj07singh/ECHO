@@ -45,8 +45,10 @@ def test_expression_reader_is_relative_to_the_signers_own_face():
     assert r.read(15, "hello")["mood"] is None
 
     for _ in range(15):
-        r.feed(_face(mouthSmileLeft=0.3, mouthSmileRight=0.3, browInnerUp=0.6,
-                     browOuterUpLeft=0.5, browOuterUpRight=0.5), signing=True)
+        r.feed(
+            _face(mouthSmileLeft=0.3, mouthSmileRight=0.3, browInnerUp=0.6, browOuterUpLeft=0.5, browOuterUpRight=0.5),
+            signing=True,
+        )
     assert r.read(15, "deaf")["question"] == "yesno"
 
     for _ in range(15):
@@ -66,6 +68,7 @@ def test_face_vector_validation():
     assert v is not None and float(v.max()) == 1.0
 
 
+@pytest.mark.models
 def test_session_finishes_a_sentence_when_the_signer_pauses(monkeypatch):
     _camera_clock(monkeypatch)
     pipeline = RealtimePipeline(model_path=None, config={}, translate=False)
@@ -137,8 +140,11 @@ def test_spelled_name_is_read_when_the_hands_drop():
 
 
 def test_spelled_words_become_names_in_the_sentence():
-    words = [{"sign": "my", "expression": None}, {"sign": "name", "expression": None},
-             {"sign": "priya sharma", "expression": None, "kind": "spelled"}]
+    words = [
+        {"sign": "my", "expression": None},
+        {"sign": "name", "expression": None},
+        {"sign": "priya sharma", "expression": None, "kind": "spelled"},
+    ]
     assert compose(words)["text"] == "My name Priya Sharma."
 
 

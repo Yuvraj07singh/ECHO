@@ -3,13 +3,13 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from echo.data.collector import DataCollector
 from echo.data.downloader import generate_synthetic_data
 from echo.pipeline.gesture_recognizer import SignGestureRecognizer
 from echo.pipeline.realtime import RealtimePipeline
 from echo.translation.translator import MultilingualTranslator
-
 
 # Real hands of people the model never trained on (HaGRID test split),
 # wrist-relative, x/y in the same units, palm size 1.  See handshapes.npz.
@@ -37,12 +37,23 @@ def _vec(right=None, left=None):
 
 
 ASL_EXPECTED = {
-    "open_hand": "hello", "fist": "yes", "thumbs_up": "good", "thumbs_down": "bad",
-    "ok": "ok", "one": "one", "v": "peace", "three": "three", "w": "W", "four": "four",
-    "call": "call_me", "l": "L", "ily": "i_love_you",
+    "open_hand": "hello",
+    "fist": "yes",
+    "thumbs_up": "good",
+    "thumbs_down": "bad",
+    "ok": "ok",
+    "one": "one",
+    "v": "peace",
+    "three": "three",
+    "w": "W",
+    "four": "four",
+    "call": "call_me",
+    "l": "L",
+    "ily": "i_love_you",
 }
 
 
+@pytest.mark.models
 def test_recognizer_reads_real_hands(tmp_path):
     rec = SignGestureRecognizer(custom_dir=tmp_path)
     assert rec.model is not None, "models/handshape.npz is missing"
@@ -69,6 +80,7 @@ def test_recognizer_stays_quiet_when_unsure(tmp_path):
     assert rec.predict(np.zeros(189, dtype=np.float32)) == (None, 0.0, [])
 
 
+@pytest.mark.models
 def test_open_hand_location_signs(tmp_path):
     rec = SignGestureRecognizer(custom_dir=tmp_path)
     hand = _real_hand("open_hand", cx=0.5, cy=0.55)
@@ -90,7 +102,9 @@ def test_open_hand_location_signs(tmp_path):
 
 
 def test_realtime_pipeline_demo_mode():
-    pipeline = RealtimePipeline(model_path=None, config={"model": {"sequence_length": 5, "feature_dim": 189}}, translate=False)
+    pipeline = RealtimePipeline(
+        model_path=None, config={"model": {"sequence_length": 5, "feature_dim": 189}}, translate=False
+    )
     # Demo mode means no trained sign model at all: the sign models in models/ count.
     assert pipeline.demo_mode is (not pipeline._sequence_models)
 
@@ -137,6 +151,7 @@ def test_synthetic_data_and_collector(tmp_path):
     assert meta["language"] == "isl"
 
 
+@pytest.mark.models
 def test_sessions_are_isolated(monkeypatch):
     import pytest
 
@@ -197,6 +212,7 @@ def test_collector_label_validation():
             normalise_label(bad)
 
 
+@pytest.mark.models
 def test_sign_language_selects_vocabulary(tmp_path):
     rec = SignGestureRecognizer(custom_dir=tmp_path)
     assert "L" in rec.get_vocabulary("asl")
@@ -210,6 +226,7 @@ def test_sign_language_selects_vocabulary(tmp_path):
     assert lbl != "L" and all(c["label"] != "L" for c in top_k)
 
 
+@pytest.mark.models
 def test_custom_signs_stay_with_their_language(tmp_path):
     # A fist is not a built-in ISL sign, so an ISL custom sign can use it.
     vec = _vec(right=_real_hand("fist"))
@@ -254,12 +271,20 @@ def _camera_clock(monkeypatch):
         return original(self, *args, **kwargs)
 
     monkeypatch.setattr(rt.TranslationSession, "process_landmarks", process_landmarks)
-    monkeypatch.setattr(rt, "time", types.SimpleNamespace(
-        monotonic=monotonic, perf_counter=real_time.perf_counter, time=real_time.time, sleep=real_time.sleep,
-    ))
+    monkeypatch.setattr(
+        rt,
+        "time",
+        types.SimpleNamespace(
+            monotonic=monotonic,
+            perf_counter=real_time.perf_counter,
+            time=real_time.time,
+            sleep=real_time.sleep,
+        ),
+    )
     return rt
 
 
+@pytest.mark.models
 def test_held_sign_is_spoken_once(monkeypatch):
     """The reported bug: a held hand kept talking, and so did a hand leaving."""
     _camera_clock(monkeypatch)
@@ -367,7 +392,7 @@ def test_sign_with_a_hold_in_the_middle_is_said_once(monkeypatch):
                 continue
             frames = clips[name].astype(np.float32)
             mid = len(frames) // 2
-            held = np.concatenate([frames[:mid], np.repeat(frames[mid:mid + 1], 12, axis=0), frames[mid:]])
+            held = np.concatenate([frames[:mid], np.repeat(frames[mid : mid + 1], 12, axis=0), frames[mid:]])
             said = []
             for f in list(held) + [empty] * 6:
                 r = s.process_landmarks(f)

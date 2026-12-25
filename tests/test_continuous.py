@@ -39,7 +39,7 @@ def test_words_flow_without_pauses_and_wait_to_settle():
     frames = [HANDS] * 120
     said = _run([("hello", 20, 0.9), ("you", 50, 0.9), ("name", 80, 0.9)], frames)
     assert [w for w, _ in said] == ["hello", "you", "name"]
-    for (w, k), at in zip(said, (20, 50, 80)):
+    for (_w, k), at in zip(said, (20, 50, 80)):
         assert at + ContinuousReader.SETTLE <= k + 1 <= at + ContinuousReader.SETTLE + ContinuousReader.STEP
 
 
@@ -60,7 +60,6 @@ def test_repeated_sign_far_apart_is_said_again():
     frames = [HANDS] * 120
     said = _run([("very", 20, 0.9), ("very", 60, 0.9)], frames)
     assert [w for w, _ in said] == ["very", "very"]
-
 
 
 def test_fingerspelled_name_is_read_in_its_place():
@@ -94,6 +93,7 @@ def test_spelling_check_holds_words_until_known():
     model.reader = reader
     said = [w for f in [HANDS] * 80 for w, *_ in reader.feed(f, 0.75)]
     assert said == ["hello"]
+
 
 def test_fluent_session_reads_signs_without_a_pause(monkeypatch):
     """Two real signs flowing into each other (no hands-down between) give two words."""
@@ -135,8 +135,7 @@ def test_fluent_session_reads_signs_without_a_pause(monkeypatch):
         hits = 0
         for k in range(len(names) - 1):
             pair = [names[k], names[k + 1]]
-            fr = make_sentence([clips[n].astype(np.float32) for n in pair], [aspect, aspect],
-                               np.random.default_rng(k))
+            fr = make_sentence([clips[n].astype(np.float32) for n in pair], [aspect, aspect], np.random.default_rng(k))
             session.reset()
             said = []
             for f in list(fr) + [EMPTY] * 12:
@@ -164,8 +163,9 @@ def test_still_hand_read_as_repeated_letters_is_dropped():
     def detect(frames, aspect):
         return 1.0 if 72 <= reader._n <= 120 else 0.0
 
-    reader = ContinuousReader(model, min_confidence=0.5, detect_spelling=detect,
-                              read_spelling=lambda f, a: ("OLLL", 0.9))
+    reader = ContinuousReader(
+        model, min_confidence=0.5, detect_spelling=detect, read_spelling=lambda f, a: ("OLLL", 0.9)
+    )
     model.reader = reader
     said = [w for f in [HANDS] * 130 + [EMPTY] * 10 for w, *_ in reader.feed(f, 0.75)]
     assert said == ["my"]

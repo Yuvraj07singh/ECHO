@@ -30,14 +30,18 @@ from echo.pipeline.handshape import hand_features  # noqa: E402
 # becomes "none": a real hand that is not one of Echo's shapes, which teaches
 # the model to stay quiet instead of guessing.
 CLASS_MAP = {
-    "palm": "open_hand", "stop": "open_hand", "stop_inverted": "open_hand",
+    "palm": "open_hand",
+    "stop": "open_hand",
+    "stop_inverted": "open_hand",
     "fist": "fist",
     "like": "thumbs_up",
     "dislike": "thumbs_down",
     "ok": "ok",
     "one": "one",
-    "peace": "v", "peace_inverted": "v",
-    "three2": "three", "three_gun": "three",
+    "peace": "v",
+    "peace_inverted": "v",
+    "three2": "three",
+    "three_gun": "three",
     "three": "w",
     "four": "four",
     "call": "call",
@@ -115,8 +119,12 @@ def main() -> int:
     print("train counts:", dict(zip(names, counts.astype(int))))
 
     model = nn.Sequential(
-        nn.Linear(Xte.shape[1], 256), nn.ReLU(), nn.Dropout(0.15),
-        nn.Linear(256, 256), nn.ReLU(), nn.Dropout(0.15),
+        nn.Linear(Xte.shape[1], 256),
+        nn.ReLU(),
+        nn.Dropout(0.15),
+        nn.Linear(256, 256),
+        nn.ReLU(),
+        nn.Dropout(0.15),
         nn.Linear(256, len(names)),
     )
     opt = torch.optim.AdamW(model.parameters(), lr=2e-3, weight_decay=1e-4)
@@ -142,7 +150,7 @@ def main() -> int:
         model.train()
         correct = 0
         for b in range(0, len(perm), 512):
-            ids = perm[b:b + 512]
+            ids = perm[b : b + 512]
             xb, yb = norm(Xtr[ids]), torch.from_numpy(ytr[ids])
             out = model(xb)
             loss = loss_fn(out, yb)
@@ -158,7 +166,10 @@ def main() -> int:
         if ho_acc > best:
             best = ho_acc
             best_state = {k: v.clone() for k, v in model.state_dict().items()}
-        print(f"epoch {ep + 1:2d}  train {tr_acc:.4f}  held-out people {ho_acc:.4f}  ({time.time() - t0:.1f}s)", flush=True)
+        print(
+            f"epoch {ep + 1:2d}  train {tr_acc:.4f}  held-out people {ho_acc:.4f}  ({time.time() - t0:.1f}s)",
+            flush=True,
+        )
 
     model.load_state_dict(best_state)
     model.eval()
@@ -192,7 +203,11 @@ def main() -> int:
     for n, m in per_class.items():
         print(f"  {n:12s} precision {m['precision']:.3f}  recall {m['recall']:.3f}  n={m['support']}")
     for t, m in by_threshold.items():
-        print(f"  threshold {t}: precision {m['precision']:.4f}  coverage {m['coverage_of_real_signs']:.4f}  false alarms on non-signs {m['false_alarm_rate_on_non_signs']:.4f}")
+        print(
+            f"  threshold {t}: precision {m['precision']:.4f}  "
+            f"coverage {m['coverage_of_real_signs']:.4f}  "
+            f"false alarms on non-signs {m['false_alarm_rate_on_non_signs']:.4f}"
+        )
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -207,7 +222,7 @@ def main() -> int:
         "trained_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "dataset": "HaGRID v2 landmarks (val split for training, test split for evaluation)",
         "credit": "HaGRID — HAnd Gesture Recognition Image Dataset, Kapitanov et al. "
-                  "https://github.com/hukenovs/hagrid (CC BY-SA 4.0 variant)",
+        "https://github.com/hukenovs/hagrid (CC BY-SA 4.0 variant)",
         "train_hands": int(tr.sum()),
         "test_hands": int(test.sum()),
         "test_people": int(len(np.unique(user[test]))),
