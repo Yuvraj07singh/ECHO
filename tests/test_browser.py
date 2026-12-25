@@ -38,7 +38,8 @@ def _chrome() -> str | None:
 
 
 CHROME = _chrome()
-pytestmark = pytest.mark.skipif(CHROME is None, reason="needs Google Chrome or Chromium")
+# Locally a missing browser skips these tests; in CI it is an error, so they can't silently not run.
+pytestmark = pytest.mark.skipif(CHROME is None and not os.environ.get("CI"), reason="needs Google Chrome or Chromium")
 
 
 def _free_port() -> int:
@@ -109,6 +110,7 @@ def server():
 
 @pytest.fixture(scope="module")
 def browser():
+    assert CHROME, "CI needs Google Chrome or Chromium for the browser tests"
     profile = tempfile.mkdtemp(prefix="echo-chrome-")
     args = [
         CHROME,
