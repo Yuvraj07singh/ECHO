@@ -1745,6 +1745,11 @@ body.app {
   overflow-wrap: anywhere;
 }
 
+/* English shown because the translation isn't available (yet). */
+.primary-trans.untranslated {
+  color: var(--snow-3);
+}
+
 .trans-list {
   display: grid;
   margin-top: 16px;
@@ -3152,6 +3157,13 @@ details.table-view td:first-child {
   font-size: 15px;
   font-weight: 500;
   color: var(--signal);
+}
+
+/* The translation service didn't answer: say so, quietly. */
+.msg-sub.note {
+  color: inherit;
+  opacity: 0.7;
+  font-style: italic;
 }
 
 .thread-empty {

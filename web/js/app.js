@@ -171,6 +171,12 @@
       return lastTranslations[code] || lastSign;
     }
 
+    // The server sends "" for a language it couldn't translate (yet): then the English is
+    // shown, marked as untranslated, and spoken with an English voice.
+    function untranslated() {
+      return settings.targetLang !== 'en' && !!lastSign && !lastTranslations[settings.targetLang];
+    }
+
     // Spell mode: letters appear as they are spelled; the word joins the sentence at the end.
     const spell = E.spellSwitch($('spell-btn'), () => signStream.sendSettings());
     function showSpelling(sp) {
@@ -270,14 +276,19 @@
         historyItems.unshift({ sign, translation: trans, confidence: conf, time: new Date() });
         if (historyItems.length > 40) historyItems.pop();
         renderHistory();
-        if (autoSpeakToggle.checked) E.speech.speak(primaryText(), settings.targetLang, { interrupt: true });
+        if (autoSpeakToggle.checked) {
+          E.speech.speak(primaryText(), untranslated() ? 'en' : settings.targetLang, { interrupt: true });
+        }
       }
     }
 
     function renderTranslations() {
-      primaryLangName.textContent = E.LANG_NAMES[settings.targetLang] || settings.targetLang;
+      const pending = untranslated();
+      primaryLangName.textContent = (E.LANG_NAMES[settings.targetLang] || settings.targetLang)
+        + (pending ? ' · not translated yet' : '');
       primaryTransEl.textContent = primaryText() || '—';
-      const rows = Object.entries(lastTranslations).filter(([code]) => code !== settings.targetLang);
+      primaryTransEl.classList.toggle('untranslated', pending);
+      const rows = Object.entries(lastTranslations).filter(([code, text]) => code !== settings.targetLang && text);
       allTransEl.replaceChildren(
         ...rows.map(([code, text]) => {
           const row = el('div', 'row');

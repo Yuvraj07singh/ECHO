@@ -54,15 +54,17 @@ _CLOSE_INTERNAL = 1011
 _CLOSE_TRY_AGAIN = 1013
 
 
-def origin_allowed(ws: WebSocket, allowed: list[str]) -> bool:
+def origin_allowed(ws: WebSocket, allowed: list[str], require: bool = False) -> bool:
     """Protect against cross-site WebSocket hijacking.
 
-    Browsers always send ``Origin``; non-browser clients may omit it.
-    Same-host origins are always allowed.
+    Browsers always send ``Origin``; non-browser clients may omit it, which
+    is accepted only when *require* is false (a public server requires it on
+    every socket).  Same-host origins are always allowed.  Origin is not
+    authentication: it only stops other websites from using a visitor's browser.
     """
     origin = ws.headers.get("origin")
     if not origin:
-        return True
+        return not require
     if "*" in allowed or origin in allowed:
         return True
     host = ws.headers.get("host", "")
@@ -217,7 +219,7 @@ def register_websockets(app: FastAPI) -> None:
     @app.websocket("/ws/translate")
     async def ws_translate(ws: WebSocket):
         # A public server only talks to its own pages (browsers always send Origin).
-        if not origin_allowed(ws, allowed_origins) or (public and not ws.headers.get("origin")):
+        if not origin_allowed(ws, allowed_origins, require=public):
             logger.warning("Rejected WS from origin %s", ws.headers.get("origin"))
             await ws.close(code=_CLOSE_POLICY)
             return
@@ -282,7 +284,7 @@ def register_websockets(app: FastAPI) -> None:
             if translator and targets and text:
                 try:
                     translation = await asyncio.to_thread(translator.translate, text, "en", False, targets)
-                    # A failed lookup returns the English unchanged: that is not a translation.
+                    # Untranslated languages come back empty; an echo of the English isn't a translation either.
                     translation = {
                         k: v for k, v in translation.items() if v and v.strip().lower() != text.strip().lower()
                     }
@@ -313,7 +315,7 @@ def register_websockets(app: FastAPI) -> None:
             while True:
                 try:
                     msg = await asyncio.wait_for(ws.receive(), timeout=idle_timeout)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     await _safe_close(ws, 1000, "idle timeout")
                     break
                 if msg["type"] == "websocket.disconnect":
@@ -500,7 +502,8 @@ def register_websockets(app: FastAPI) -> None:
     # ------------------------------------------------------------------ #
     @app.websocket("/ws/collect")
     async def ws_collect(ws: WebSocket):
-        if not origin_allowed(ws, allowed_origins):
+        if not origin_allowed(ws, allowed_origins, require=public):
+            logger.warning("Rejected WS from origin %s", ws.headers.get("origin"))
             await ws.close(code=_CLOSE_POLICY)
             return
         await ws.accept()
@@ -546,7 +549,7 @@ def register_websockets(app: FastAPI) -> None:
             while True:
                 try:
                     data = await asyncio.wait_for(ws.receive_text(), timeout=idle_timeout)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     break
                 if len(data) > max_text_chars:
                     await ws.send_json(_error("message_too_large"))

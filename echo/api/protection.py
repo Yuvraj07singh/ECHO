@@ -190,7 +190,10 @@ class Usage:
             }
 
 
-_EXEMPT = {"/api/health", "/api/ready"}  # the host's health checks
+# The host's health checks and every page's feature check: their own, generous allowance,
+# so they never compete with a visitor's page requests but can't be called without limit.
+_PROBES = {"/api/health", "/api/ready"}
+PROBES_PER_MINUTE = 300
 _HEAVY = {"/api/community/dataset", "/api/collector/export", "/api/csp-report"}
 
 
@@ -215,10 +218,11 @@ class Guard:
         self.pages = TokenBucket(per_minute, max(10, per_minute // 2))
         self.static = TokenBucket(static_per_minute, max(40, static_per_minute // 2))
         self.heavy = TokenBucket(heavy_per_minute, max(1, heavy_per_minute))
+        self.probes = TokenBucket(PROBES_PER_MINUTE, PROBES_PER_MINUTE // 3)
 
     def _bucket(self, path: str) -> TokenBucket | None:
-        if path in _EXEMPT:
-            return None
+        if path in _PROBES:
+            return self.probes if self.pages.enabled else None
         if path in _HEAVY:
             return self.heavy
         if path.startswith("/static/"):

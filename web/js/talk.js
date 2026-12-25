@@ -168,7 +168,9 @@
     let spoken = word;
     if (code !== 'en' && data.translation && data.translation[code]) spoken = data.translation[code];
     addSignWord(word, spoken);
-    if (speakToggle.checked && settings.speakMode === 'word') E.speech.speak(spoken, settings.hearingLang);
+    // Not translated (yet): say the English word with an English voice.
+    const voice = code !== 'en' && spoken === word ? 'en' : settings.hearingLang;
+    if (speakToggle.checked && settings.speakMode === 'word') E.speech.speak(spoken, voice);
   }
 
   // ---------------------------------------------------------------------
@@ -178,14 +180,16 @@
   const MOODS = { happy: 'Happy', sad: 'Sad', surprised: 'Surprised', angry: 'Upset' };
   const waiting = new Map(); // sentence id -> { msg, timer, spoken }
 
-  function sayOnce(entry, text) {
+  function sayOnce(entry, text, voice) {
     if (!entry || entry.spoken) return;
     entry.spoken = true;
     clearTimeout(entry.timer);
-    if (speakToggle.checked && settings.speakMode !== 'word' && text) E.speech.speak(text, settings.hearingLang);
+    if (speakToggle.checked && settings.speakMode !== 'word' && text) {
+      E.speech.speak(text, voice || settings.hearingLang);
+    }
   }
 
-  function setSub(msg, text) {
+  function setSub(msg, text, note) {
     let sub = msg.node.querySelector('.msg-sub');
     if (!text) {
       if (sub) sub.remove();
@@ -196,6 +200,7 @@
       msg.node.append(sub);
     }
     sub.textContent = text;
+    sub.classList.toggle('note', !!note);
   }
 
   function finishSentence(s) {
@@ -235,10 +240,15 @@
     }
     const code = translationCode();
     const translated = code !== 'en' && p.translation ? p.translation[code] : '';
-    if (code !== 'en') setSub(msg, translated || '');
+    if (code !== 'en') {
+      if (translated) setSub(msg, translated);
+      else setSub(msg, `Not translated into ${E.LANG_NAMES[code] || code}: the translation service didn't answer.`, true);
+    }
     if (entry) {
       waiting.delete(p.id);
-      sayOnce(entry, code === 'en' ? p.text : translated || (entry.msg.spoken || []).join(' '));
+      if (code === 'en') sayOnce(entry, p.text);
+      else if (translated) sayOnce(entry, translated);
+      else sayOnce(entry, p.text, 'en'); // the English, in an English voice, rather than mispronounced
     }
   }
 

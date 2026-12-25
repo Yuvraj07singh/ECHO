@@ -1,4 +1,4 @@
-# Echo public server (Hugging Face Space). Pinned to the versions the test suite passes with.
+# Echo public server. Generated from requirements.txt by scripts/build_space.py.
 fastapi==0.165.0
 uvicorn[standard]==0.55.0
 websockets==17.4
