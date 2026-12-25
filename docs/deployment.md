@@ -1,0 +1,123 @@
+# Deployment
+
+This guide covers running Echo as a service: hosting options, configuration, and the settings that
+harden a public deployment.
+
+## How Echo serves users
+
+Hand tracking runs in each visitor's browser (MediaPipe Holistic, WebAssembly). The browser sends
+about 190 numbers per frame over a WebSocket, and recognising them costs about 5 ms of server CPU, so
+one process serves many conversations. Each WebSocket gets its own isolated session, with its own
+buffers, settings and personal signs.
+
+Sessions live in process memory. Run **one worker per container** and scale by adding containers
+behind a load balancer that supports WebSockets. Sticky routing is not required, because each socket
+is self-contained.
+
+## Hosting options
+
+### Docker Compose (self-hosted)
+
+```bash
+export ECHO_ADMIN_TOKEN=$(openssl rand -hex 24)
+docker compose -f docker/docker-compose.yml up --build -d
+curl http://localhost:8000/api/ready      # 200 when the server can accept sessions
+```
+
+The Compose file mounts `models/` read-only, and `data/` and `logs/` as volumes. Terminate TLS at a
+reverse proxy such as nginx or Caddy: browsers only allow camera and microphone access over HTTPS or
+on `localhost`.
+
+### Render (the public demo)
+
+The live demo runs on Render's free plan as a single Docker web service.
+
+1. `python scripts/build_space.py` assembles a self-contained build (code, models, Dockerfile and
+   `render.yaml`) in `deploy/render/`, with public-server settings baked in.
+2. Inside `deploy/render/`, commit and push to the repository's `deploy` branch.
+3. Render builds and deploys automatically from that branch.
+
+Render sits behind Cloudflare, so the build sets `ECHO_CLIENT_IP_HEADER=cf-connecting-ip` to identify
+visitors for rate limiting.
+
+## Public-server hardening
+
+Set `ECHO_PUBLIC=1` on any server reachable from the internet. It enables the limits below and hides
+the interactive API documentation.
+
+| Limit | Public value | Purpose |
+|---|---|---|
+| `http_per_minute` | 120 | Page and API requests per visitor |
+| `static_per_minute` | 600 | Script, style and model files per visitor |
+| `heavy_per_minute` | 6 | Dataset downloads per visitor |
+| `max_body_bytes` | 64 KB | Largest accepted request body |
+| `max_frame_bytes` | 64 KB | Largest accepted WebSocket message |
+| `ws_connects_per_minute` | 20 | Live-session connections per visitor |
+| `sessions_per_ip` | 2 | Live sessions open at once per visitor |
+| `frames_per_second` | 70 | Messages per live session |
+| `daily_minutes_per_ip` | 60 | Live-session minutes per visitor per day |
+
+In addition, every response carries a strict Content Security Policy (only Echo's own scripts may
+run), HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy`
+headers.
+
+Checklist for a public deployment:
+
+- Set `ECHO_PUBLIC=1` and identify visitors correctly: either `ECHO_CLIENT_IP_HEADER` (a header your
+  edge sets and clients cannot forge) or `ECHO_PROXY_HOPS` (the number of trusted proxies that append
+  to `X-Forwarded-For`).
+- Keep `ECHO_MAX_SERVER_TRACKING=0` so video is never sent to the server.
+- Keep `ECHO_ENABLE_SIMULATION=false` so the server never sends placeholder predictions.
+- If community contributions are enabled, set `ECHO_REVIEW_REQUIRED=true` and a long random
+  `ECHO_ADMIN_TOKEN`. Contributions then require the signer's consent and only go live after review
+  on `/review`.
+- Mount a persistent volume at `ECHO_DATA_DIR` if contributions should survive restarts.
+- Set `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1` and `MKL_NUM_THREADS=1`. Numerical thread pools
+  otherwise busy-wait, which costs about five times more CPU per frame.
+
+## Health checks
+
+| Endpoint | Use |
+|---|---|
+| `GET /api/health` | Liveness. Reports loaded models and uptime. Exempt from rate limits. |
+| `GET /api/ready` | Readiness. Returns 503 when the server cannot accept sessions. |
+
+## Configuration
+
+Settings are read from `config.yaml`, then overridden by environment variables.
+
+| Section of `config.yaml` | Controls |
+|---|---|
+| `model` | Sequence length and feature dimensions |
+| `training` | Defaults for the first-generation training script |
+| `paths` | Data, model, log and contribution directories |
+| `camera` | Resolution and frame rate for local capture tools |
+| `translation` | Source and target languages |
+| `landmarks` | MediaPipe components, landmark indices and confidence thresholds |
+| `api` | Host, port, sessions, limits, collector and review settings |
+| `logging` | Log level and format |
+
+| Environment variable | Purpose |
+|---|---|
+| `ECHO_CONFIG` | Path to the YAML configuration |
+| `ECHO_LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
+| `ECHO_PUBLIC` | `1` on an internet-facing server: abuse limits on, API docs off |
+| `ECHO_CLIENT_IP_HEADER` | Header holding the visitor's address that clients cannot forge |
+| `ECHO_PROXY_HOPS` | Trusted proxies in front of the server |
+| `ECHO_HTTP_PER_MINUTE` | Override for page and API requests per visitor per minute |
+| `ECHO_SESSIONS_PER_IP` | Override for live sessions per visitor |
+| `ECHO_DAILY_MINUTES_PER_IP` | Override for live-session minutes per visitor per day |
+| `ECHO_DAILY_MINUTES` | Live-session minutes for all visitors per day, to cap hosting cost |
+| `ECHO_MAX_SESSIONS` | Concurrent live sessions per process |
+| `ECHO_MAX_FRAME_BYTES` | Largest accepted WebSocket message |
+| `ECHO_MAX_SERVER_TRACKING` | Sessions allowed to send camera frames for server-side tracking |
+| `ECHO_CORS_ORIGINS` | Comma-separated origins allowed to call the API from another host |
+| `ECHO_FRAME_ANCESTORS` | HTTPS origins allowed to embed Echo in a frame |
+| `ECHO_ENABLE_SIMULATION` | `true` only for UI demonstrations |
+| `ECHO_ENABLE_COLLECTOR` | `false` to disable community contributions |
+| `ECHO_REVIEW_REQUIRED` | `true` to hold contributions for review |
+| `ECHO_ADMIN_TOKEN` | Secret for `/review` and `/api/review/*` |
+| `ECHO_DATA_DIR` | Where contributions are stored |
+| `ECHO_MODEL_PATH` | Explicit path to a legacy single-frame model |
+| `ECHO_AI_SENTENCES` | `1` to reword sentences with the Claude API (off on the public demo) |
+| `FORWARDED_ALLOW_IPS` | Proxy addresses Uvicorn trusts for `X-Forwarded-*` headers |

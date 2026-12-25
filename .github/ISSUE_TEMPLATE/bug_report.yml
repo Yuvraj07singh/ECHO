@@ -1,0 +1,54 @@
+name: Bug report
+description: Something does not work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a problem. Please do not include recordings or images of other people
+        without their consent. To report a security vulnerability, follow SECURITY.md instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: Sign language
+      options:
+        - ASL
+        - ISL
+        - Not related to recognition
+    validations:
+      required: true
+  - type: dropdown
+    id: page
+    attributes:
+      label: Page
+      options:
+        - Talk
+        - Translate
+        - Sign dictionary
+        - Teach a sign
+        - Other
+  - type: input
+    id: environment
+    attributes:
+      label: Device and browser
+      placeholder: "Pixel 8, Chrome 141 / Windows 11 laptop, Edge 141"
+    validations:
+      required: true
+  - type: input
+    id: fps
+    attributes:
+      label: Tracking speed
+      description: The frames-per-second figure shown on the camera view, if visible.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console output
+      description: Errors from the browser console or server log, if any.
+      render: text

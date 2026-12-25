@@ -1,7 +1,7 @@
 @echo off
-rem Echo - double-click to start the server and open the app.
+rem Echo - double-click to start the server and open the app (run from the scripts folder).
 setlocal
-cd /d "%~dp0"
+cd /d "%~dp0.."
 
 if not exist ".venv\Scripts\python.exe" (
   echo.

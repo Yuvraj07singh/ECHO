@@ -14,6 +14,8 @@
 | `GET` | `/about` | Accuracy (read live from the models' test results), privacy and dataset credits |
 | `GET` | `/api/signs?lang=asl` | Vocabulary for a sign language (`asl` or `isl`) |
 | `GET` | `/api/ready` | Readiness probe (503 when not ready) |
+| `GET` | `/manifest.webmanifest` | Web app manifest (install to the home screen) |
+| `GET` | `/sw.js` | Service worker: offline page for navigations |
 
 ## REST Endpoints
 
@@ -61,6 +63,18 @@
   Settings can also be sent on their own, e.g. `{"sign_language": "isl", "fluent": true, "video_aspect": 0.5625}`
   (`fluent` turns on the continuous reader: signs in a row without pauses).
   Or `{"simulate": true}` to test predictions without a camera.
+- **Spell mode:** `{"spell": true}` reads fingerspelling only. While the hands are up, replies carry
+  `"spelling": {"text": "YUV", "final": false}`; when the hands come down, the word is committed with
+  `"final": true`.
+- **Personal signs** (stored in the browser, re-sent on every connection):
+  - `{"personal": [{"label", "language", "model", "embeddings": [[256 numbers], ...], "known"}]}`
+    loads saved signs; the reply is `{"type": "personal", "loaded": n, "skipped": n}`.
+  - `{"teach": {"action": "start", "label": "Yuvraj"}}` begins a take; landmark frames then reply
+    `{"teaching": true, "frames": n, "landmarks_found": bool}`. `"stop"` ends the take and replies
+    `{"type": "teach", "status": "recording" | "done" | "no_sign", "examples": n, "embedding": [...]}`.
+    `"cancel"` discards it, and `"forget"` removes a label.
+  - `{"teach": {"action": "correct", "label": "thank_you", "wrong": "hello"}}` fixes the last word of
+    the sentence and teaches this signer's version from the last clip (`"corrected": true`).
 - **Server → Client:**
   ```json
   {
@@ -74,6 +88,13 @@
     "demo_mode": false
   }
   ```
+  `"commit": true` appears exactly once per recognised sign: speak only those replies. Finished
+  sentences arrive as `"sentence": {"id", "text", "question", "mood"}`.
+- **Errors:** every frame receives exactly one reply, either a prediction or `{"error": "<code>"}`.
+  Connection-level codes are `too_many_sessions` (per-visitor session cap), `daily_limit` (daily
+  minutes used), `too_many_connections` (reconnecting too often), `server_busy` (all sessions in use;
+  retry with backoff) and `slow_down` (more messages per second than a camera sends). Message-level
+  codes include `invalid_message`, `invalid_landmarks`, `message_too_large` and `processing_failed`.
 
 ### `/ws/collect` (contributions, when `ECHO_ENABLE_COLLECTOR` is on)
 - `{"command": "start", "label": "पानी", "language": "isl", "consent": true, "contributor": "Asha"}`

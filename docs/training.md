@@ -1,186 +1,24 @@
-# Echo: training notes and full reference
+# Training
 
-> The detailed lab notebook: every dataset, training run, evaluation and command, kept as it grew.
-> For an overview, see the [main README](../README.md). Some early sections describe the first
-> BiLSTM design (`echo/models/`), which no live model uses any more.
+How Echo's models are built: the datasets, the training and evaluation commands, and the results of
+each experiment. For the system design, see [architecture.md](architecture.md). For the shipped
+models and their test results, see the [model card](model-card.md).
 
----
+Downloaded datasets are untrusted input. Keep each in its own directory under `data/`, load pickles
+only through `echo/data/safe_pickle.py`, and run scripts that read them with `python -I`.
 
-<p align="center">
-  <h1 align="center">🤟 ECHO</h1>
-  <p align="center">
-    <strong>End-to-end Continuous Holistic Observer</strong><br>
-    Real-time sign-language recognition &amp; translation
-  </p>
-</p>
+## Contents
 
-<p align="center">
-  <img src="https://img.shields.io/badge/python-≥3.10-blue?logo=python&logoColor=white" alt="Python">
-  <img src="https://img.shields.io/badge/PyTorch-2.x-ee4c2c?logo=pytorch&logoColor=white" alt="PyTorch">
-  <img src="https://img.shields.io/badge/MediaPipe-Holistic-00A98F?logo=google&logoColor=white" alt="MediaPipe">
-  <img src="https://img.shields.io/badge/FastAPI-0.104+-009688?logo=fastapi&logoColor=white" alt="FastAPI">
-  <img src="https://img.shields.io/badge/license-MIT-green" alt="License">
-  <img src="https://img.shields.io/badge/status-alpha-orange" alt="Status">
-</p>
+- [Moving-sign models (real ASL and ISL words)](#moving-sign-models-real-asl-and-isl-words)
+- [Fluent signing (no pauses between signs)](#fluent-signing-no-pauses-between-signs)
+- [Your own signs, and better data from everyone](#your-own-signs-and-better-data-from-everyone)
+- [Teach Echo your own fluent signing](#teach-echo-your-own-fluent-signing)
+- [Non-commercial data (personal use only)](#non-commercial-data-personal-use-only)
+- [Conversation: sentences, the face, spelled names](#conversation-sentences-the-face-spelled-names)
+- [Hand-shape model (still hand shapes)](#hand-shape-model-still-hand-shapes)
+- [Appendix: first-generation pipeline](#appendix-first-generation-pipeline)
 
----
-
-## ✨ Features
-
-| Category | Highlights |
-|---|---|
-| **Landmark Extraction** | MediaPipe Holistic — hands (42 landmarks), upper-body pose (11), face (10) → 189-dim vector per frame |
-| **Hand-shape model** | MLP trained on 92k hands of real people (HaGRID); **99.2% accurate on 169k hands of 4,104 people it never saw**, with a `none` class so it stays quiet for non-signs |
-| **Moving signs** | Real ASL (250) and ISL (262) words learned from public datasets of Deaf signers; a movement detector finds where each sign starts and ends |
-| **Sign dictionary** | `/signs`: every sign replayed by a real signer, plus a *try it* mode that checks your signing |
-| **Sentences** | Signs gather into a sentence that is spoken when you pause; sign order is put into English ("YOUR NAME WHAT" → "What is your name?"); optional natural wording by Claude |
-| **The face as grammar** | Raised brows make a yes/no question, furrowed brows a wh-question; happy / sad / surprised / upset are read from the face, relative to each person's own resting face |
-| **Fingerspelling** | Names and words without a sign, spelled letter by letter in ASL, read as text by a model trained on real signers spelling whole phrases |
-| **Hold-to-speak** | A sign is spoken once, only after it is held steadily (5 frames / 0.4 s); hands cut off by the frame edge are ignored |
-| **Sequence Modelling** | Bi-directional LSTM + Multi-Head Attention with configurable depth |
-| **Multi-Language** | ASL (100 classes) + ISL (50 classes), extensible to any sign vocabulary |
-| **Translation** | Recognised text → Hindi, Spanish, French, German, Japanese, Arabic via `deep-translator` |
-| **Text-to-Speech** | Offline (`pyttsx3`) and cloud (`gTTS`) speech synthesis |
-| **Real-Time API** | FastAPI + WebSocket server for live browser-based inference |
-| **Conversation** | `/talk`: signs are spoken aloud, the hearing person's speech becomes live captions |
-| **On-device tracking** | MediaPipe Holistic runs in the browser (WASM); only 189 numbers per frame are sent, never video |
-| **Community dataset** | Consent-based ASL/ISL recordings, review queue, open CC BY 4.0 download |
-| **ONNX Export** | Export trained models to ONNX for edge/mobile deployment |
-| **Configurable** | Single `config.yaml` controls every hyperparameter and system setting |
-
----
-
-## 🏗️ Architecture
-
-```mermaid
-flowchart LR
-    subgraph Input
-        CAM[🎥 Camera]
-    end
-
-    subgraph Core["echo.core"]
-        LE[Landmark\nExtractor]
-        PP[Preprocessor]
-        SB[Sequence\nBuffer]
-    end
-
-    subgraph Models["echo.models"]
-        LSTM[LSTM +\nAttention]
-    end
-
-    subgraph Translation["echo.translation"]
-        TR[Translator]
-        TTS[Text-to-Speech]
-    end
-
-    subgraph API["echo.api"]
-        FA[FastAPI\nServer]
-        WS[WebSocket]
-    end
-
-    subgraph Output
-        WEB[🌐 Web UI]
-        SPK[🔊 Speaker]
-    end
-
-    CAM --> LE --> PP --> SB --> LSTM
-    LSTM --> TR --> TTS --> SPK
-    LSTM --> FA --> WEB
-    FA --> WS --> WEB
-```
-
----
-
-## 📁 Project Structure
-
-```
-ECHO/
-├── config.yaml                 # Global configuration
-├── pyproject.toml              # Build metadata & dependencies
-├── requirements.txt            # Pinned dependencies
-├── README.md
-│
-├── echo/                       # Main Python package
-│   ├── __init__.py
-│   ├── core/                   # Core processing
-│   │   ├── landmark_extractor.py   # MediaPipe landmark extraction
-│   │   ├── preprocessor.py         # Normalisation & feature engineering
-│   │   ├── sequence_buffer.py      # Thread-safe sliding window
-│   │   └── camera.py               # OpenCV camera handler
-│   ├── models/                 # Neural network architectures
-│   ├── data/                   # Dataset & data-loading utilities
-│   ├── translation/            # Translation & TTS
-│   ├── pipeline/               # End-to-end inference orchestration
-│   └── api/                    # FastAPI server & WebSocket endpoints
-│
-├── web/                        # Front-end assets
-├── scripts/                    # Training & utility scripts
-├── data/
-│   ├── raw/                    # Raw video / landmark data
-│   ├── processed/              # Training-ready feature sequences
-│   ├── custom/                 # User-recorded signs
-│   └── checkpoints/            # Saved model checkpoints
-├── tests/                      # Test suite
-├── notebooks/                  # Jupyter notebooks
-└── docs/                       # Documentation
-```
-
----
-
-## 🚀 Quick Start
-
-### Prerequisites
-
-- Python **≥ 3.10**
-- A webcam (for live inference)
-- (Optional) CUDA-capable GPU for training
-
-### Installation
-
-```bash
-# Clone the repository
-git clone https://github.com/echo-team/echo.git
-cd echo
-
-# Create a virtual environment
-python -m venv .venv
-.venv\Scripts\activate        # Windows
-# source .venv/bin/activate   # Linux / macOS
-
-# Install in editable mode
-pip install -e .
-
-# Or use the pinned requirements
-pip install -r requirements.txt
-```
-
-### Verify Installation
-
-```python
-import echo
-print(echo.__version__)  # 0.1.0
-
-from echo.core import LandmarkExtractor, Preprocessor, SequenceBuffer, CameraHandler
-print("All core modules imported successfully ✅")
-```
-
----
-
-## 📖 Usage
-
-### Launch Web Application
-
-```bash
-python scripts/run_server.py
-# Open http://localhost:8000 in your browser (or double-click start.bat on Windows)
-#   /talk       — Two-way conversation: signs → speech, speech → live captions
-#   /translator — Sign → text + translations, with a running transcript
-#   /contribute — Copy a real signer (or teach your own sign); every take is checked
-#   /review     — Approve contributions (needs ECHO_ADMIN_TOKEN)
-#   /status     — Live server status & vocabulary
-```
-
-### Moving-sign models (real ASL and ISL words)
+## Moving-sign models (real ASL and ISL words)
 
 Most words in sign language are movements. Echo learns them from public
 datasets of real signers (both **CC BY 4.0**):
@@ -247,7 +85,7 @@ listen→hear, awake→wake).
 The `/signs` page replays one real signer for every sign (from the same
 CC BY datasets, with credit) and lets you try the sign on camera.
 
-### Fluent signing (no pauses between signs)
+## Fluent signing (no pauses between signs)
 
 Fluent signers don't drop their hands between signs; one sign flows into the
 next. The single-sign path needs a pause to know where a sign ends, so on
@@ -325,7 +163,7 @@ python scripts/evaluate_continuous.py --dataset include --language isl          
 python scripts/evaluate_real_sentences.py --split test_known_sentences test_new_sentences
 ```
 
-### Your own signs, and better data from everyone
+## Your own signs, and better data from everyone
 
 - **Personal signs.** Record a sign three times on `/contribute` ("My own
   sign") and Echo recognises *your* way of signing it — a word it knows, a
@@ -352,7 +190,7 @@ python scripts/train_sequence.py --dataset include --language isl --extra data/d
 Session recording for debugging is off unless `ECHO_RECORD_SESSIONS=1`
 (landmarks only, saved on this computer in `logs/sessions/`).
 
-### Teach Echo your own fluent signing
+## Teach Echo your own fluent signing
 
 `/contribute` → **My sentence**: write the signs in order ("my name
 Y-U-V-R-A-J", names spelled with dashes) and sign the whole sentence the way
@@ -369,7 +207,7 @@ start it.
 python scripts/adapt_continuous.py --language asl     # what the button runs
 ```
 
-### Non-commercial data (personal use only)
+## Non-commercial data (personal use only)
 
 Echo is a personal, non-commercial project, so it may also learn from data
 licensed for non-commercial / research use. Models trained on such data
@@ -412,7 +250,7 @@ python scripts/train_sequence.py --dataset asl-big --language asl
 python scripts/train_continuous.py --dataset asl-big --language asl
 ```
 
-### Conversation: sentences, the face, spelled names
+## Conversation: sentences, the face, spelled names
 
 - **Sentences.** Each person's signs gather into one sentence, finished when
   they pause (1.6 s). Built-in rules put sign order into English, join
@@ -474,7 +312,7 @@ python scripts/evaluate_isl_spelling.py --letters data/candidates/isl_letters_no
 Training uses a CUDA GPU when PyTorch has one (`.venv-gpu`). Long unattended runs are the shell
 pipelines in `scripts/overnight/`; finished steps are skipped when re-run.
 
-### Hand-shape model (still hand shapes)
+## Hand-shape model (still hand shapes)
 
 ```bash
 python scripts/download_hagrid.py      # ~165 MB of landmarks (no photos) → data/hagrid/
@@ -494,6 +332,12 @@ These are single-photo numbers. Live, a sign must also be held steadily
 before it is spoken, which removes most remaining slips. Signs that need
 movement (e.g. ASL NO, STOP) are not offered rather than guessed; they need a
 sequence model and video data, which is what the community dataset is for.
+
+## Appendix: first-generation pipeline
+
+The first version of Echo used a per-frame BiLSTM classifier (`echo/models/`) and the reusable
+processing classes in `echo/core/`. No live model uses this pipeline, but the classes remain
+available and are covered by the test suite.
 
 ### Generate Synthetic Data & Train (with ONNX Export)
 
@@ -553,147 +397,3 @@ with CameraHandler(width=640, height=480, fps=30) as cam:
         print(f"FPS: {cam.measured_fps:.1f}")
     cv2.destroyAllWindows()
 ```
-
----
-
-## ⚙️ Configuration
-
-All settings live in [`config.yaml`](config.yaml). Key sections:
-
-| Section | What it controls |
-|---|---|
-| `model` | LSTM hidden size, layers, attention heads, dropout, feature dims, class counts |
-| `training` | Batch size, learning rate, epochs, early stopping patience |
-| `paths` | Data directories, checkpoint & model save locations |
-| `camera` | Resolution, FPS, mirror mode |
-| `translation` | Source & target languages, provider |
-| `landmarks` | MediaPipe component selection, landmark indices, confidence thresholds |
-| `api` | Server host/port, CORS origins, session limit, frame-size limit, idle timeout, simulation & collector switches |
-
----
-
-## 🚢 Production Deployment
-
-```bash
-docker compose -f docker/docker-compose.yml up --build -d
-curl http://localhost:8000/api/ready      # 200 when it can accept camera streams
-```
-
-**How it serves users:** hand tracking runs **in each visitor's browser**
-(MediaPipe Holistic, WebAssembly, bundled in `web/vendor/mediapipe`). The
-browser sends ~190 numbers per frame; recognising them takes about 1 ms of
-server CPU, so one process handles many conversations. Each WebSocket gets
-its own isolated `TranslationSession` (buffer, smoothing, settings). Browsers
-that can't run the tracker fall back to sending JPEG frames, which use a
-server-side tracker — capped by `max_server_tracking` (default 4). Extra
-connections receive `{"error": "server_busy"}` and retry with backoff.
-
-**Scaling:** sessions live in process memory, so run **one worker per
-container** and scale with more containers behind a load balancer that
-supports WebSockets (sticky routing is not required, because each socket is
-self-contained).
-
-**Checklist**
-
-- Terminate TLS at a reverse proxy (nginx / Caddy / cloud LB). Browsers only allow camera and microphone access on HTTPS or localhost.
-- Public servers: `ECHO_REVIEW_REQUIRED=true` (the Docker default) and a long random `ECHO_ADMIN_TOKEN`. Contributions then need the signer's consent, wait in a queue, and only go live after approval on `/review`. Contributions are rate-limited per IP (`contributions_per_hour`, default 40).
-- Mount a persistent volume at `ECHO_DATA_DIR` (default `/app/data`) so community recordings survive restarts.
-- `ECHO_ENABLE_COLLECTOR=false` turns contributions off entirely.
-- `ECHO_ENABLE_SIMULATION` stays `false`, so the server never sends fake predictions.
-- Set `ECHO_CORS_ORIGINS` only if the UI is served from a different origin than the API.
-- Probes: liveness `GET /api/health`, readiness `GET /api/ready` (returns 503 when the landmark extractor is unavailable).
-- Ship a trained model: put `echo_model.onnx` and `echo_model.labels.json` (written by `scripts/export_model.py`) in `models/`, or set `ECHO_MODEL_PATH`. Without one, the server uses the hand-shape model (`models/handshape.npz`) and `/api/ready` reports `"trained_model": false`.
-
-| Env var | Purpose |
-|---|---|
-| `ECHO_CONFIG` | Path to config YAML |
-| `ECHO_LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` |
-| `ECHO_MAX_SESSIONS` | Concurrent camera streams per process |
-| `ECHO_MAX_FRAME_BYTES` | Max JPEG size per frame |
-| `ECHO_CORS_ORIGINS` | Comma-separated extra allowed origins |
-| `ECHO_ENABLE_SIMULATION` | `true` only for UI demos |
-| `ECHO_ENABLE_COLLECTOR` | `false` to disable sign recording |
-| `ECHO_MODEL_PATH` | Explicit `.onnx` / `.pt` model |
-| `ECHO_MAX_SERVER_TRACKING` | Sessions allowed to use server-side tracking (fallback) |
-| `ECHO_REVIEW_REQUIRED` | `true`: contributions wait for review |
-| `ECHO_ADMIN_TOKEN` | Secret for the `/review` page and `/api/review/*` |
-| `ECHO_DATA_DIR` | Where recordings are stored (`custom/`, `community/pending/`) |
-| `FORWARDED_ALLOW_IPS` | Proxy IPs trusted for `X-Forwarded-*` |
-
-**WebSocket protocol (`/ws/translate`):** send `{"landmarks": [189 numbers]}`
-per frame (tracked in the browser), or — as a fallback — each frame as a
-**binary** JPEG message. Send settings as JSON
-`{"sign_language", "target_languages", "confidence_threshold", "video_aspect"}`
-when they change (`video_aspect` = camera height ÷ width). A reply has
-`"commit": true` exactly once per held sign — speak only those. Every frame gets exactly one reply: a prediction, or
-`{"error": "<code>"}`.
-
-**Community dataset:** `GET /api/community/stats`, `GET /api/community/dataset?lang=isl`
-(zip of approved, shared recordings + `metadata.jsonl` + README, CC BY 4.0).
-
----
-
-## 🧪 Testing
-
-```bash
-# Install dev dependencies
-pip install -e ".[dev]"
-
-# Run tests
-pytest
-
-# With coverage
-pytest --cov=echo --cov-report=html
-```
-
----
-
-## 🤝 Contributing
-
-We welcome contributions! Here's how to get started:
-
-1. **Fork** the repository
-2. **Create a feature branch**: `git checkout -b feature/my-feature`
-3. **Make your changes** and add tests
-4. **Run the linter**: `ruff check echo/ tests/`
-5. **Run the tests**: `pytest`
-6. **Commit** with a descriptive message: `git commit -m "feat: add new gesture class"`
-7. **Push** and open a **Pull Request**
-
-### Code Style
-
-- We use [Ruff](https://docs.astral.sh/ruff/) for linting and formatting
-- Type hints are encouraged but not enforced
-- Docstrings follow NumPy style
-
-### Branching Strategy
-
-| Branch | Purpose |
-|---|---|
-| `main` | Stable releases |
-| `develop` | Integration branch |
-| `feature/*` | New features |
-| `fix/*` | Bug fixes |
-
----
-
-## 📄 License
-
-This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
-
-The moving-sign models are trained on **INCLUDE** (Sridhar, Ganesan, Kumar & Khapra,
-"INCLUDE: A Large Scale Dataset for Indian Sign Language Recognition", ACM Multimedia 2020;
-CC BY 4.0; poses via AI4Bharat OpenHands) and **PopSign ASL v1.0 / Google Isolated Sign
-Language Recognition** (Georgia Tech & Deaf Professional Arts Network; CC BY 4.0). The
-`/signs` page replays clips from these datasets with credit.
-
-The hand-shape model is trained on **HaGRID** (HAnd Gesture Recognition Image Dataset,
-Kapitanov et al., https://github.com/hukenovs/hagrid), released under a variant of
-CC BY-SA 4.0. Check [its licence](https://github.com/hukenovs/hagrid/blob/master/license/en_us.pdf)
-before commercial use.
-
----
-
-<p align="center">
-  Built with ❤️ for the deaf and hard-of-hearing community
-</p>

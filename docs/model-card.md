@@ -1,0 +1,114 @@
+# Model card: Echo sign language models
+
+This card describes the models that power Echo, how they were evaluated, and where they should and
+should not be used. It follows the structure proposed in *Model Cards for Model Reporting*
+(Mitchell et al., 2019).
+
+## Model details
+
+| Model | File | Task | Architecture |
+|---|---|---|---|
+| ASL sign model | `asl_signs.onnx` | Isolated ASL signs (2,930 classes) | 1D convolution and Transformer encoder |
+| ISL sign model | `isl_signs.onnx` | Isolated ISL signs (314 classes) | Same architecture, initialised from the ASL model |
+| Continuous readers | `asl_continuous.onnx`, `isl_continuous.onnx` | Signs in a row, without pauses | Convolution and Transformer encoder, CTC loss |
+| ASL fingerspelling reader | `asl_spelling.onnx`, `asl_spelling_lm.json` | Fingerspelled letters | CTC model with a 6-gram character language model and beam search |
+| ISL letters | `isl_letters.npz` | Static, mostly two-handed ISL letters | Multilayer perceptron |
+| Hand shapes | `handshape.npz` | Static hand shapes (numbers, common gestures) | Multilayer perceptron |
+| ISL dictionary | `isl_dictionary.npz` | One-shot suggestions across 4,758 ISL words | Nearest neighbour over sign-model embeddings |
+
+- **Input.** Per-frame landmarks from MediaPipe Holistic: 21 points per hand, 11 upper-body points
+  and 10 face points (189 values), normalised for body position and scale. Left-handed signing is
+  mirrored to the dominant-hand convention.
+- **Output.** Class probabilities, and a 256-dimensional embedding used for personal signs.
+- **Training framework.** PyTorch, exported to ONNX and served with ONNX Runtime on CPU.
+- **Personal signs.** Signs a user teaches are stored as embeddings in that user's browser and matched
+  by cosine similarity (threshold 0.80, margin 0.04). They are never added to the shared models.
+- **Version.** The models shipped with Echo 0.4.0. Each model's `.json` sidecar records its training
+  data, licence flags and test results.
+
+## Intended use
+
+- Everyday, low-stakes conversation between a signer and a hearing person: shops, counters,
+  classrooms, introductions.
+- Learning and practising signs with the sign dictionary.
+- Research into sign language recognition for under-resourced languages, ISL in particular.
+
+## Out-of-scope use
+
+- **Replacing a qualified interpreter**, particularly in medical, legal, educational assessment or
+  emergency settings, where errors have serious consequences.
+- **Identifying or monitoring people.** The models are not designed for, and must not be used for,
+  surveillance or biometric identification.
+- **Commercial use of non-commercial models.** Models whose sidecar has `"non_commercial": true`
+  learned from data licensed for non-commercial use only.
+
+## Training data
+
+| Language | Dataset | Content | Licence |
+|---|---|---|---|
+| ISL | INCLUDE (AI4Bharat, IIT Madras) | Isolated signs | CC BY 4.0 |
+| ISL | ISL-CSLTR | Continuous sentences, 7 signers | CC BY 4.0 |
+| ISL | CISLR (IIT Kanpur) | One example per word, 4,758 words used | AFL-3.0 |
+| ISL | Kaggle alphabet sets (prasadshet, swaptr, biswajit002, eraakash, kartik2112, priyavshah) | Static letters | MIT, CC BY-SA 4.0, ODbL 1.0, CC0 |
+| ISL | iSign | 118,000 sentences (experiments only) | CC BY-NC-SA 4.0, **non-commercial** |
+| ASL | PopSign ASL / Google Isolated Sign Language Recognition | Isolated signs | CC BY 4.0 |
+| ASL | Google ASL Fingerspelling | Fingerspelled phrases | CC BY 4.0 |
+| ASL | ASL Citizen (Microsoft Research) | Isolated signs | **Non-commercial** |
+| ASL | WLASL | Isolated signs | **Non-commercial** |
+| Both | HaGRID | Static hand shapes | CC BY-SA 4.0 variant |
+
+The ASL sign and continuous models learned from ASL Citizen and WLASL, and the ISL sign and continuous
+models are initialised from the ASL model, so all four carry the `non_commercial` flag.
+
+Continuous readers are trained on sentences stitched from isolated sign clips, and for ISL also on
+the real sentences of ISL-CSLTR. Training augments every clip to simulate new signers and cameras:
+body proportions, camera angle and distance, signing speed and dropped hand detections.
+
+## Evaluation
+
+Every figure below is measured on data held out from training. Where possible, test signers never
+appear in training. A new model is installed only if it beats the live model on unseen signers
+(`scripts/compare_isl_readers.py`).
+
+| Language | Task | Test set | Result |
+|---|---|---|---|
+| ISL | Isolated signs (314) | INCLUDE test clips (some signers also appear in training) | 98.5% top-1 |
+| ISL | Continuous, real signing | 200 ISL-CSLTR videos of unseen signers | 36% of known words recovered; 47% precision |
+| ISL | Continuous, stitched sentences | 300 sentences of unseen signers | 80% of sentences fully correct |
+| ISL | One-shot dictionary (4,758 words) | CISLR one-shot test | 18% top-1 (published baseline 16.8%) |
+| ASL | Isolated signs (2,930) | 26,601 test clips | 69.7% top-1, 87.7% top-5 |
+| ASL | Continuous, stitched sentences | 300 sentences of unseen signers | 13% fully correct; 82% precision |
+| ASL | Fingerspelling | 694 phrases from 5 unseen signers | 60% of characters; 11.7% of phrases exact |
+| Both | Static hand shapes | 169,093 hands of 4,104 unseen people (HaGRID) | 99.2% |
+
+## Limitations
+
+- **Continuous signing is much harder than isolated signs.** Stitched-sentence results overstate
+  real performance: on real ISL sentence videos the continuous reader recovers about a third of the
+  words.
+- **New signers.** Accuracy falls for people whose signing differs from the training signers. Teaching
+  and correcting signs in the app is the intended remedy.
+- **Capture conditions.** Low light, cluttered backgrounds, hands leaving the frame and low frame
+  rates reduce accuracy. Tracking below about 15 frames per second costs roughly 5 percentage points.
+- **Vocabulary gaps.** Signs outside the training vocabulary cannot be recognised except as personal
+  signs. Some common words, for example MY and NAME in ASL, are absent from the training data.
+- **Grammar.** Sign order is mapped to English with rules and limited facial grammar. Echo does not
+  model the full grammar of either sign language.
+- **Regional variation.** ISL varies by region. The training data does not cover all variants.
+
+## Ethical considerations
+
+- **Deaf community.** Sign languages are complete languages with their own communities and
+  cultures. Echo is a communication aid, and its accuracy is reported plainly so that no one relies
+  on it beyond its ability.
+- **Privacy.** Video is processed on the device. The server receives landmark coordinates only and
+  stores nothing on the public deployment. Personal signs remain in the user's browser.
+- **Data.** All training data comes from public datasets released by their creators. Licence terms,
+  including non-commercial restrictions, are recorded with each model.
+
+## Recommendations
+
+- Show users the confidence of each prediction and make correction easy, as the app does.
+- Evaluate on signers and conditions that match the intended deployment before relying on these
+  figures.
+- Do not use the non-commercial models in a commercial product.

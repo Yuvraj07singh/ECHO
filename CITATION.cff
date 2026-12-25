@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use Echo in your research, please cite it using these metadata."
+title: "Echo: real-time sign language translation in the browser"
+abstract: >-
+  Echo translates American Sign Language (ASL) and Indian Sign Language (ISL) into text and speech in
+  real time, and speech into captions. Hand tracking runs on the user's device and only landmark
+  coordinates reach the server. Convolution and Transformer models recognise isolated signs, continuous
+  signing and fingerspelling, and adapt to each signer through embeddings stored in the browser.
+type: software
+authors:
+  - family-names: Kaushik
+    given-names: Yuvraj Singh
+repository-code: "https://github.com/Yuvraj07singh/ECHO"
+url: "https://echo-sign.onrender.com"
+license: MIT
+version: 0.4.0
+date-released: "2026-12-25"
+keywords:
+  - sign language recognition
+  - American Sign Language
+  - Indian Sign Language
+  - accessibility
+  - MediaPipe
+  - transformer
+  - CTC

@@ -13,7 +13,7 @@ venv/
 /data/
 /logs/
 
-# --- Trained models (~100 MB): published in the Hugging Face Space, see models/README.md ---
+# --- Trained models (~100 MB): published on the deploy branch, see models/README.md ---
 models/*
 !models/README.md
 
