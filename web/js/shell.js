@@ -91,7 +91,7 @@
     current = null;
     sheet.style.transform = '';
     sheet.classList.remove('open');
-    if (PHONE.matches) sheet.setAttribute('aria-hidden', 'true');
+    if (isDialog(sheet)) sheet.setAttribute('aria-hidden', 'true');
     scrim.classList.remove('open');
     document.body.classList.remove('sheet-open');
     document.querySelectorAll(`[data-sheet-open="${sheet.id}"]`).forEach((b) => b.setAttribute('aria-expanded', 'false'));
@@ -157,21 +157,24 @@
   // A sheet on a phone is a modal dialog; the same element on a larger screen
   // may be an ordinary part of the page (Talk's speech options), so the dialog
   // roles follow the layout.
+  // Sheets that are part of the page on larger screens (data-sheet-inline,
+  // like Talk's speech options) are dialogs only on a phone; the rest (the
+  // menus) are always dialogs.
+  const isDialog = (sheet) => sheet.dataset.sheetInline === undefined || PHONE.matches;
+
   function syncSheetRoles() {
     document.querySelectorAll('.sheet').forEach((sheet) => {
-      if (PHONE.matches) {
+      if (isDialog(sheet)) {
         sheet.setAttribute('role', 'dialog');
         sheet.setAttribute('aria-modal', 'true');
         if (!sheet.classList.contains('open')) sheet.setAttribute('aria-hidden', 'true');
       } else {
-        if (sheet.dataset.sheetInline !== undefined) {
-          sheet.removeAttribute('role');
-          sheet.removeAttribute('aria-modal');
-          sheet.removeAttribute('aria-hidden');
-        }
+        sheet.removeAttribute('role');
+        sheet.removeAttribute('aria-modal');
+        sheet.removeAttribute('aria-hidden');
       }
     });
-    if (!PHONE.matches && current) closeSheet(true);
+    if (current && !isDialog(current)) closeSheet(true);
   }
 
   document.addEventListener('click', (e) => {
@@ -310,6 +313,95 @@
   }
 
   // ---------------------------------------------------------------------
+  // Site pages (home, about): a menu button and a full-screen menu
+  // ---------------------------------------------------------------------
+  const siteNav = document.querySelector('.site-nav .wrap');
+  let siteHealth = null;
+  if (siteNav) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'site-menu-btn';
+    btn.dataset.sheetOpen = 'site-menu';
+    btn.setAttribute('aria-haspopup', 'dialog');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('aria-label', 'Menu');
+    btn.innerHTML = svg('<path d="M4 8h16M4 16h16"/>');
+    siteNav.append(btn);
+
+    const menu = document.createElement('div');
+    menu.className = 'sheet site-menu';
+    menu.id = 'site-menu';
+    menu.setAttribute('aria-label', 'Menu');
+    menu.innerHTML = `
+      <div class="site-menu-head">
+        <a href="/" class="brand" aria-label="Echo home">${document.querySelector('.site-nav .brand svg').outerHTML}Echo</a>
+        <button type="button" class="site-menu-close" data-sheet-close aria-label="Close menu">${svg('<path d="M6 6l12 12M18 6L6 18"/>')}</button>
+      </div>
+      <nav class="site-menu-links" aria-label="Menu"></nav>
+      <div class="site-menu-foot">
+        <a href="/talk" class="btn btn-ink btn-lg">Start a conversation</a>
+        <p>A research prototype. Not a substitute for an interpreter.</p>
+      </div>`;
+    const links = menu.querySelector('.site-menu-links');
+    const pages = [
+      ['/talk', 'Talk', 'Sign to speech, speech to captions'],
+      ['/translator', 'Translate', 'Signs to text in 12 languages'],
+      ['/signs', 'Sign dictionary', 'Watch a sign, then try it'],
+      ['/contribute', 'Contribute', 'Help Echo learn more signs'],
+      ['/about', 'About', 'Accuracy, privacy and credits'],
+      ['/status', 'Status', 'Live server figures'],
+    ];
+    for (const [href, label, sub] of pages) {
+      const a = document.createElement('a');
+      a.href = href;
+      if (href === '/contribute') a.dataset.requires = 'collector';
+      if (path === href) a.setAttribute('aria-current', 'page');
+      a.innerHTML = `<span><b></b><small></small></span>${ICON.chevron}`;
+      a.querySelector('b').textContent = label;
+      a.querySelector('small').textContent = sub;
+      links.append(a);
+    }
+    document.body.append(menu);
+    // Same-page links close the menu as they jump.
+    menu.addEventListener('click', (e) => {
+      if (e.target.closest('a[href^="#"]')) closeSheet(true);
+    });
+    // Contributing is switched off on some servers. site.js reuses this answer.
+    siteHealth = fetch('/api/health', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    siteHealth.then((h) => {
+      if (h && h.collector_enabled === false) {
+        document.querySelectorAll('[data-requires="collector"]').forEach((n) => n.classList.add('hidden'));
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Section bar (About on a phone): mark the section being read
+  // ---------------------------------------------------------------------
+  const chipRow = document.querySelector('.page-chips');
+  if (chipRow && 'IntersectionObserver' in window) {
+    const chips = Array.from(chipRow.querySelectorAll('a[href^="#"]'));
+    const targets = chips.map((a) => document.getElementById(a.getAttribute('href').slice(1))).filter(Boolean);
+    const mark = (id) => {
+      chips.forEach((a) => {
+        const on = a.getAttribute('href') === `#${id}`;
+        if (on) a.setAttribute('aria-current', 'true');
+        else a.removeAttribute('aria-current');
+        if (on) chipRow.scrollTo({ left: a.offsetLeft - 20, behavior: 'smooth' });
+      });
+    };
+    const seen = new Map();
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((e) => seen.set(e.target.id, e.isIntersecting));
+      const first = targets.find((t) => seen.get(t.id));
+      if (first) mark(first.id);
+    }, { rootMargin: '-120px 0px -55% 0px' });
+    targets.forEach((t) => io.observe(t));
+  }
+
+  // ---------------------------------------------------------------------
   // Install
   // ---------------------------------------------------------------------
   const standalone = () =>
@@ -337,8 +429,9 @@
   }
 
   // Pages with their own sheets declared in the markup.
+  // (The site menu fills the screen and scrolls: it closes with its button.)
   document.querySelectorAll('.sheet').forEach((s) => {
-    if (s.id !== 'more-sheet') draggable(s);
+    if (s.id !== 'more-sheet' && s.id !== 'site-menu') draggable(s);
   });
 
   function sync() {
@@ -351,6 +444,8 @@
 
   window.EchoShell = {
     phone: () => PHONE.matches,
+    /** Site pages only: the server's /api/health answer (null if unavailable). */
+    health: siteHealth,
     openSheet,
     closeSheet,
   };
