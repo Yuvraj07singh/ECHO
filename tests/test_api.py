@@ -151,6 +151,35 @@ def test_websocket_rejects_foreign_origin():
             assert "error" not in ws.receive_json()
 
 
+@pytest.mark.parametrize("path", ["/ws/translate", "/ws/collect"])
+@pytest.mark.parametrize(
+    ("origin", "public", "accepted"),
+    [
+        (None, False, True),  # a local tool without Origin
+        (None, True, False),  # a public server requires Origin on every socket
+        ("https://evil.example", False, False),
+        ("https://evil.example", True, False),
+        ("http://testserver", True, True),  # the server's own pages
+    ],
+)
+def test_every_websocket_applies_the_origin_policy(path, origin, public, accepted):
+    with _client(public=public, enable_collector=True) as client:
+        headers = {"origin": origin} if origin else {}
+        if not accepted:
+            with pytest.raises(WebSocketDisconnect) as closed:
+                with client.websocket_connect(path, headers=headers) as ws:
+                    ws.receive_json()
+            assert closed.value.code == 1008
+            return
+        with client.websocket_connect(path, headers=headers) as ws:
+            if path == "/ws/translate":
+                ws.send_bytes(_blank_jpeg())
+                assert "error" not in ws.receive_json()
+            else:
+                ws.send_json({"command": "start", "label": "../bad", "language": "asl"})
+                assert ws.receive_json()["error"] == "invalid_label"  # accepted, then validated
+
+
 def test_collector_rejects_path_traversal_label(tmp_path):
     app = create_app("config.yaml", overrides={"paths": {"custom_data_dir": str(tmp_path)}})
     with TestClient(app) as client:

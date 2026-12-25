@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -28,21 +29,36 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE_URL = "https://github.com/Yuvraj07singh/ECHO"
 
 # Runtime only: no torch, no training libraries, no MediaPipe/OpenCV (the browser tracks hands;
-# server-side tracking and contributions are switched off on the public server).
-REQUIREMENTS = """\
-# Echo public server (Hugging Face Space). Pinned to the versions the test suite passes with.
-fastapi==0.165.0
-uvicorn[standard]==0.55.0
-websockets==17.4
-jinja2==3.1.6
-python-multipart==0.0.34
-aiofiles==25.1.0
-pyyaml==6.0.4
-numpy==2.5.5
-onnxruntime==1.32.0
-deep-translator==1.11.4
-gtts==2.5.4
-"""
+# server-side tracking and contributions are switched off on the public server). The versions
+# come from requirements.txt, the one place Echo's pins live.
+SERVER_PACKAGES = (
+    "fastapi",
+    "uvicorn",
+    "websockets",
+    "jinja2",
+    "python-multipart",
+    "aiofiles",
+    "pyyaml",
+    "numpy",
+    "onnxruntime",
+    "deep-translator",
+    "gtts",
+)
+
+
+def server_requirements() -> str:
+    """The public server's packages, pinned exactly as in requirements.txt."""
+    pins: dict[str, str] = {}
+    for line in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if "==" in line:
+            pins[re.split(r"[\[=<>~!]", line, maxsplit=1)[0].strip().lower()] = line
+    missing = [name for name in SERVER_PACKAGES if name not in pins]
+    if missing:
+        sys.exit(f"requirements.txt has no exact pin for: {', '.join(missing)}")
+    header = "# Echo public server. Generated from requirements.txt by scripts/build_space.py."
+    return "\n".join([header, *(pins[name] for name in SERVER_PACKAGES)]) + "\n"
+
 
 # Public-server settings. Contributions, server-side camera tracking, session recording and
 # AI sentence rewriting are off; every camera frame stays in the visitor's browser.
@@ -198,7 +214,7 @@ def build(name: str = "render") -> Path:
     for f in sorted((ROOT / "models").iterdir()):
         if f.is_file() and f.suffix in MODEL_SUFFIXES:
             shutil.copy2(f, OUT / "models" / f.name)
-    (OUT / "requirements.txt").write_text(REQUIREMENTS, encoding="utf-8")
+    (OUT / "requirements.txt").write_text(server_requirements(), encoding="utf-8")
     (OUT / "Dockerfile").write_text(dockerfile(target), encoding="utf-8", newline="\n")
     if name == "render":
         (OUT / "render.yaml").write_text(RENDER_YAML, encoding="utf-8", newline="\n")

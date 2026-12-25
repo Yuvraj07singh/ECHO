@@ -89,7 +89,9 @@
   }
   ```
   `"commit": true` appears exactly once per recognised sign: speak only those replies. Finished
-  sentences arrive as `"sentence": {"id", "text", "question", "mood"}`.
+  sentences arrive as `"sentence": {"id", "text", "question", "mood"}`. In `"translation"`, a
+  language whose translation isn't available yet (still being fetched, or the translation services
+  failed) is an empty string, never the English text.
 - **Errors:** every frame receives exactly one reply, either a prediction or `{"error": "<code>"}`.
   Connection-level codes are `too_many_sessions` (per-visitor session cap), `daily_limit` (daily
   minutes used), `too_many_connections` (reconnecting too often), `server_busy` (all sessions in use;

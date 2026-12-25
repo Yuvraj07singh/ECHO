@@ -379,9 +379,7 @@ class MultilingualTranslator:
         try:
             from deep_translator import GoogleTranslator  # noqa: F401
         except ImportError:
-            logger.warning(
-                "deep_translator is not installed. Translations will use offline dictionary / original text."
-            )
+            logger.warning("deep_translator is not installed. Only the offline phrases will be translated.")
             self._translator_available = False
 
     def translate(
@@ -396,6 +394,10 @@ class MultilingualTranslator:
         When ``non_blocking=True`` (default for real-time video), uncached
         online lookups are dispatched asynchronously so the frame loop
         never stalls.
+
+        A language whose translation isn't available (still being fetched,
+        or every service failed) maps to ``""``: callers show that it is
+        untranslated rather than passing the English off as a translation.
         """
         targets = list(target_languages) if target_languages else list(self.target_languages)
         if not text or not text.strip():
@@ -450,11 +452,11 @@ class MultilingualTranslator:
             return cached
 
         if not self._translator_available or not self._providers_ready():
-            return text
+            return ""
 
         if non_blocking:
             self._warm_async(text, source, target, cache_key)
-            return text
+            return ""
 
         return self._fetch_and_cache(text, source, target, cache_key)
 
@@ -570,4 +572,4 @@ class MultilingualTranslator:
             if translated and translated.strip() and translated.strip() != text.strip():
                 self._cache.put(cache_key, translated)
                 return translated
-        return text
+        return ""

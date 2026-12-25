@@ -23,8 +23,9 @@ should not be used. It follows the structure proposed in *Model Cards for Model 
 - **Training framework.** PyTorch, exported to ONNX and served with ONNX Runtime on CPU.
 - **Personal signs.** Signs a user teaches are stored as embeddings in that user's browser and matched
   by cosine similarity (threshold 0.80, margin 0.04). They are never added to the shared models.
-- **Version.** The models shipped with Echo 0.4.0. Each model's `.json` sidecar records its training
-  data, licence flags and test results.
+- **Version.** The models first shipped with Echo 0.4.0. Later releases (0.5.0, 0.6.0) changed the
+  application, not the models, so the results below still apply. Each model's `.json` sidecar records
+  its training data, licence flags and test results.
 
 ## Intended use
 

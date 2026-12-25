@@ -1,0 +1,25 @@
+name: Live check
+
+# Checks the public demo's security controls from the outside (scripts/check_live.py).
+on:
+  schedule:
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Security controls on the live demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install websockets==17.4
+      - name: Wake the demo (a free host sleeps when idle)
+        run: curl -fsS --retry 6 --retry-delay 20 --retry-all-errors --max-time 90 -o /dev/null https://echo-sign.onrender.com/api/health
+      - run: python scripts/check_live.py https://echo-sign.onrender.com

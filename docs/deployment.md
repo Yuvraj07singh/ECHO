@@ -97,7 +97,8 @@ the interactive API documentation.
 
 In addition, every response carries a strict Content Security Policy (only Echo's own scripts may
 run), HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy`
-headers.
+headers, and every WebSocket must come from one of Echo's own pages (a connection without an
+`Origin` header is refused).
 
 Checklist for a public deployment:
 
@@ -110,6 +111,9 @@ Checklist for a public deployment:
   `ECHO_ADMIN_TOKEN`. Contributions then require the signer's consent and only go live after review
   on `/review`.
 - Mount a persistent volume at `ECHO_DATA_DIR` if contributions should survive restarts.
+- After deploying, run `python scripts/check_live.py https://your-host`: it checks HTTPS, headers,
+  closed endpoints, the WebSocket rules and the rate limit against forged address headers from
+  the outside.
 - Set `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1` and `MKL_NUM_THREADS=1`. Numerical thread pools
   otherwise busy-wait, which costs about five times more CPU per frame.
 
@@ -117,7 +121,7 @@ Checklist for a public deployment:
 
 | Endpoint | Use |
 |---|---|
-| `GET /api/health` | Liveness. Reports loaded models and uptime. Exempt from rate limits. |
+| `GET /api/health` | Liveness, and the feature flags the pages read. Has its own allowance (300 a minute per caller), separate from page requests. |
 | `GET /api/ready` | Readiness. Returns 503 when the server cannot accept sessions. |
 
 ## Configuration

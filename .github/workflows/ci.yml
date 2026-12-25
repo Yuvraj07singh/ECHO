@@ -26,6 +26,31 @@ jobs:
       - run: ruff check echo tests scripts
       - run: ruff format --check echo tests scripts
 
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install pip-audit==2.10.1
+      # Checks every exact pin in requirements.txt (which the public server's pins are generated
+      # from) against the PyPI/OSV advisory database, and writes a CycloneDX SBOM.
+      # PYSEC-2022-252: a 2022 takeover of deep-translator's PyPI account published a malicious
+      # release that PyPI removed; the advisory has no fixed version, so it lists every later
+      # release, including the maintainer's own 1.11.4 pinned here.
+      - name: Audit pinned dependencies
+        run: |
+          pip-audit -r requirements.txt --no-deps --disable-pip --progress-spinner off \
+            --ignore-vuln PYSEC-2022-252 --format cyclonedx-json --output sbom.cdx.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: sbom
+          path: sbom.cdx.json
+          if-no-files-found: ignore
+
   test:
     name: Tests
     runs-on: ubuntu-latest

@@ -24,6 +24,8 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
+# Minimum versions for installing Echo as a package. The exact, tested versions live in
+# requirements.txt: CI, Docker and the public server all install from it.
 dependencies = [
     "torch>=2.1.0",
     "torchvision>=0.16.0",
@@ -73,7 +75,7 @@ Changelog = "https://github.com/Yuvraj07singh/ECHO/blob/main/CHANGELOG.md"
 include = ["echo*"]
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py313"
 line-length = 120
 extend-exclude = ["web", "deploy", "data", "logs", "models"]
 
@@ -96,7 +98,7 @@ testpaths = ["tests"]
 addopts = "-v --tb=short"
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.13"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = false

@@ -42,6 +42,14 @@ def test_client_ip_from_edge_header_on_render():
     assert client_ip(_scope(forwarded="203.0.113.9"), proxy_hops=1, header="cf-connecting-ip") == "203.0.113.9"
 
 
+def test_client_ip_behind_cloudfront_ignores_a_forged_edge_header():
+    # AWS: CloudFront appends the visitor's address to X-Forwarded-For and forwards every other
+    # header as sent, so a CF-Connecting-IP here comes from the visitor and must not count.
+    scope = _scope(forwarded="6.6.6.6, 203.0.113.9")
+    scope["headers"].append((b"cf-connecting-ip", b"1.2.3.4"))
+    assert client_ip(scope, proxy_hops=1, header="") == "203.0.113.9"
+
+
 def test_public_rate_limit_behind_render():
     with _public(http_per_minute=10, client_ip_header="cf-connecting-ip") as client:
 
@@ -96,13 +104,24 @@ def test_public_http_rate_limit_and_exemptions():
         assert 429 in codes
         res = client.get("/api/languages", headers=real)
         assert res.status_code == 429 and int(res.headers["retry-after"]) >= 1
-        # The host's health checks are never limited.
+        # Health checks have their own allowance: not used up by page requests...
         assert all(client.get("/api/health", headers=real).status_code == 200 for _ in range(20))
         # A visitor faking X-Forwarded-For doesn't get a fresh allowance.
         spoofed = client.get("/api/languages", headers={"x-forwarded-for": "1.2.3.4, 203.0.113.9"})
         assert spoofed.status_code == 429
         # A different visitor is unaffected.
         assert client.get("/api/languages", headers={"x-forwarded-for": "198.51.100.7"}).status_code == 200
+
+
+def test_health_checks_are_limited_separately():
+    from echo.api.protection import PROBES_PER_MINUTE
+
+    caller = {"x-forwarded-for": "203.0.113.20"}
+    with _public() as client:
+        codes = [client.get("/api/health", headers=caller).status_code for _ in range(PROBES_PER_MINUTE // 3 + 5)]
+        assert codes[: PROBES_PER_MINUTE // 3 - 5] == [200] * (PROBES_PER_MINUTE // 3 - 5)
+        assert codes[-1] == 429  # ...but not unlimited
+        assert client.get("/api/health", headers={"x-forwarded-for": "198.51.100.8"}).status_code == 200
 
 
 def test_public_request_size_limits():

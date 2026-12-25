@@ -12,6 +12,26 @@ All notable changes to Echo are documented in this file. The format follows
   on an EC2 Graviton server behind CloudFront (HTTPS, WebSockets, edge caching), reachable from
   CloudFront only and managed through Systems Manager, with scripts/deploy_aws.py to create, check,
   refresh and delete it.
+- Outside-in security check of a deployment (scripts/check_live.py): HTTPS, headers, closed
+  endpoints, WebSocket rules, request limits, and the rate limit against forged client-address
+  headers. A weekly Live check workflow runs it against the public demo.
+- Browser tests in CI: every page opens in headless Chrome at phone and laptop sizes, and fails on
+  a script error or horizontal overflow.
+- Dependency audit in CI (pip-audit, with a CycloneDX SBOM) and CodeQL code scanning.
+
+### Changed
+
+- English is no longer shown as a translation. When the translation service doesn't answer, the
+  translator marks the English as "not translated yet", Talk says so under the sentence, and the
+  English is spoken with an English voice.
+- Health checks have their own rate allowance instead of none.
+- The public server's package versions are generated from requirements.txt, the single place pins
+  live. Lint and type checks target Python 3.13, the version Echo requires.
+
+### Security
+
+- Every WebSocket on a public server requires an `Origin` header from Echo's own pages; before,
+  only the translation socket did.
 
 ## [0.6.0] - 2026-12-25
 

@@ -132,6 +132,14 @@ def test_translator_instant_offline_and_fallback():
     assert empty == {"hi": "", "es": "", "fr": ""}
 
 
+def test_translator_never_passes_english_off_as_a_translation():
+    translator = MultilingualTranslator(target_languages=["es", "en"])
+    translator._translator_available = False  # no online service
+    res = translator.translate("the library opens at nine", source="en")
+    assert res == {"es": "", "en": "the library opens at nine"}  # untranslated is empty, not English
+    assert translator.translate("hello", source="en")["es"] == "Hola"  # offline phrases still work
+
+
 def test_synthetic_data_and_collector(tmp_path):
     summary = generate_synthetic_data(tmp_path / "syn", num_samples=40, num_classes=4, seq_len=30, feature_dim=189)
     assert summary["num_samples"] == 40

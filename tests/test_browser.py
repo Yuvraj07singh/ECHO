@@ -1,0 +1,182 @@
+"""Every page loads in a real browser without script errors, and fits a phone screen.
+
+Starts the server on a free port and drives headless Chrome over the DevTools protocol. Skipped
+when Chrome isn't installed (set ECHO_CHROME to its path if it isn't found automatically).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+PAGES = ["/", "/about", "/talk", "/translator", "/signs", "/status"]
+VIEWPORTS = {"phone": (360, 780, True), "laptop": (1366, 768, False)}
+
+
+def _chrome() -> str | None:
+    candidates = [
+        os.environ.get("ECHO_CHROME"),
+        shutil.which("google-chrome"),
+        shutil.which("google-chrome-stable"),
+        shutil.which("chromium"),
+        shutil.which("chromium-browser"),
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    ]
+    return next((c for c in candidates if c and Path(c).exists()), None)
+
+
+CHROME = _chrome()
+pytestmark = pytest.mark.skipif(CHROME is None, reason="needs Google Chrome or Chromium")
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class _DevTools:
+    """A minimal DevTools-protocol client for one page."""
+
+    def __init__(self, ws) -> None:
+        self.ws = ws
+        self.next_id = 0
+        self.events: list[dict] = []
+
+    def call(self, method: str, **params) -> dict:
+        self.next_id += 1
+        my_id = self.next_id
+        self.ws.send(json.dumps({"id": my_id, "method": method, "params": params}))
+        while True:
+            msg = json.loads(self.ws.recv(timeout=60))
+            if msg.get("id") == my_id:
+                if "error" in msg:
+                    raise RuntimeError(f"{method}: {msg['error']}")
+                return msg.get("result", {})
+            self.events.append(msg)
+
+    def wait_for(self, method: str, timeout: float) -> bool:
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if any(e.get("method") == method for e in self.events):
+                return True
+            try:
+                self.events.append(json.loads(self.ws.recv(timeout=0.2)))
+            except TimeoutError:
+                continue
+        return False
+
+    def drain(self, seconds: float) -> None:
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            try:
+                self.events.append(json.loads(self.ws.recv(timeout=0.2)))
+            except TimeoutError:
+                continue
+
+
+@pytest.fixture(scope="module")
+def server():
+    import uvicorn
+
+    from echo.api.app import create_app
+
+    port = _free_port()
+    config = uvicorn.Config(create_app("config.yaml"), host="127.0.0.1", port=port, log_level="warning")
+    srv = uvicorn.Server(config)
+    thread = threading.Thread(target=srv.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 120
+    while not srv.started and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert srv.started, "server did not start"
+    yield f"http://127.0.0.1:{port}"
+    srv.should_exit = True
+    thread.join(timeout=10)
+
+
+@pytest.fixture(scope="module")
+def browser():
+    profile = tempfile.mkdtemp(prefix="echo-chrome-")
+    args = [
+        CHROME,
+        "--headless=new",
+        "--remote-debugging-port=0",
+        f"--user-data-dir={profile}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-gpu",
+        "--disable-dev-shm-usage",
+        "about:blank",
+    ]
+    if os.environ.get("CI"):
+        args.insert(1, "--no-sandbox")  # CI runners don't allow Chrome's user-namespace sandbox
+    proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        port_file = Path(profile) / "DevToolsActivePort"
+        deadline = time.monotonic() + 30
+        while not port_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        port = int(port_file.read_text().splitlines()[0])
+        targets = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=10))
+        page = next(t for t in targets if t["type"] == "page")
+        from websockets.sync.client import connect
+
+        with connect(page["webSocketDebuggerUrl"], max_size=None, open_timeout=30) as ws:
+            tools = _DevTools(ws)
+            for domain in ("Page", "Runtime", "Log"):
+                tools.call(f"{domain}.enable")
+            yield tools
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        shutil.rmtree(profile, ignore_errors=True)
+
+
+def _problems(events: list[dict]) -> list[str]:
+    found = []
+    for event in events:
+        method, params = event.get("method"), event.get("params", {})
+        if method == "Runtime.exceptionThrown":
+            details = params["exceptionDetails"]
+            found.append("exception: " + details.get("exception", {}).get("description", details.get("text", "")))
+        elif method == "Runtime.consoleAPICalled" and params.get("type") == "error":
+            found.append(
+                "console.error: " + " ".join(str(a.get("value", a.get("description", ""))) for a in params["args"])
+            )
+        elif method == "Log.entryAdded" and params["entry"]["level"] == "error":
+            found.append(f"log: {params['entry']['text']} {params['entry'].get('url', '')}")
+    return found
+
+
+@pytest.mark.parametrize("viewport", list(VIEWPORTS))
+@pytest.mark.parametrize("path", PAGES)
+def test_page_loads_cleanly(server, browser, path, viewport):
+    width, height, mobile = VIEWPORTS[viewport]
+    browser.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=mobile)
+    browser.events.clear()
+    browser.call("Page.navigate", url=server + path)
+    assert browser.wait_for("Page.loadEventFired", timeout=30), f"{path} did not finish loading"
+    browser.drain(1.5)  # scripts that run after load (health check, vocabulary, scrollspy)
+    assert _problems(browser.events) == [], f"{path} at {viewport} size"
+    overflow = browser.call(
+        "Runtime.evaluate",
+        expression="document.documentElement.scrollWidth - window.innerWidth",
+        returnByValue=True,
+    )["result"]["value"]
+    assert overflow <= 1, f"{path} is {overflow}px wider than a {width}px screen"
