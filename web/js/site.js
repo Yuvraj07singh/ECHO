@@ -190,9 +190,11 @@
 
   choose(readSettings().signLanguage === 'isl' ? 'isl' : 'asl', false);
 
-  // Features the server has switched off (e.g. contributions on the public demo)
-  fetch('/api/health', { cache: 'no-store' })
-    .then((r) => (r.ok ? r.json() : null))
+  // Features the server has switched off (e.g. contributions on the public demo).
+  // shell.js has usually asked already.
+  const health = (window.EchoShell && window.EchoShell.health)
+    || fetch('/api/health', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null));
+  health
     .then((h) => {
       if (h && h.collector_enabled === false) {
         document.querySelectorAll('[data-requires="collector"]').forEach((n) => n.classList.add('hidden'));

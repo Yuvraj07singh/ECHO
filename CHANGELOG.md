@@ -4,6 +4,24 @@ All notable changes to Echo are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-25
+
+### Added
+
+- Landing and About pages designed for phones, not scaled down: a menu button with a full-screen
+  menu (also on tablets, where the links were hidden), and a section bar on About that follows
+  the reader.
+- Design note on how Echo differs on phones and laptops (docs/phone-design.md).
+
+### Changed
+
+- Phone type scale: headlines at about half their laptop size, app page titles at 26px.
+- Landing page on phones: the three numbers as compact rows, the language cards side by side,
+  the steps and features as swipeable cards, the trust figures in a 2 × 2 grid and the footer
+  links in two columns. The page is a quarter shorter.
+- Translate and Status on phones: smaller result and figure sizes; empty space removed from the
+  result card.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added
@@ -89,6 +107,7 @@ All notable changes to Echo are documented in this file. The format follows
 - First public release: real-time ASL and ISL recognition in the browser, with speech output,
   translation, live captions, facial grammar and a sign dictionary.
 
+[0.6.0]: https://github.com/Yuvraj07singh/ECHO/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Yuvraj07singh/ECHO/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Yuvraj07singh/ECHO/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Yuvraj07singh/ECHO/compare/v0.2.0...v0.3.0

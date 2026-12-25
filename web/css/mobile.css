@@ -505,7 +505,7 @@
   }
 
   .card {
-    padding: 18px;
+    padding: 16px;
     border-radius: 22px;
   }
 
@@ -1012,8 +1012,29 @@
   }
 
   .now-sign {
-    font-size: 44px;
-    min-height: 44px;
+    font-size: 38px;
+    min-height: 40px;
+  }
+
+  .primary-trans {
+    font-size: 24px;
+    min-height: 30px;
+  }
+
+  .meter-row {
+    margin-top: 14px;
+  }
+
+  .alts {
+    min-height: 0;
+  }
+
+  .alts:empty {
+    display: none;
+  }
+
+  .card-head {
+    margin-bottom: 10px;
   }
 
   .shell #primary-lang-name {
@@ -1043,7 +1064,8 @@
 
   .signs-hero h1 {
     margin: 4px 0 6px;
-    font-size: 30px;
+    font-size: 26px;
+    letter-spacing: -0.035em;
   }
 
   .signs-hero p {
@@ -1188,7 +1210,8 @@
   }
 
   .status-hero h1 {
-    font-size: 30px;
+    font-size: 26px;
+    letter-spacing: -0.035em;
   }
 
   .status-hero p {
@@ -1220,7 +1243,7 @@
 
   .kpi-value {
     padding-top: 12px;
-    font-size: 30px;
+    font-size: 28px;
     overflow-wrap: anywhere;
   }
 
@@ -1431,9 +1454,218 @@
 }
 
 /* ==========================================================================
-   Site pages (home, about) on phones: the same content at phone scale.
+   Site pages (home, about)
+
+   On a phone these are designed for the phone, not shrunk: a menu button and
+   a full-screen menu in place of the links, a phone type scale (headlines at
+   about half their desktop size), numbers in compact rows and grids, the
+   step and feature cards in swipeable rows, and a section bar on About.
    ========================================================================== */
+
+/* Menu button and menu: from tablet width down, where the links are hidden. */
+.site-menu-btn,
+.site-menu,
+.page-chips {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .site-nav .wrap {
+    gap: 8px;
+  }
+
+  .site-nav .brand {
+    margin-right: auto;
+  }
+
+  .site-menu-btn {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-right: -8px;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--ink);
+    cursor: pointer;
+  }
+
+  .site-menu-btn svg {
+    width: 24px;
+    height: 24px;
+  }
+
+  .site-menu-btn:active {
+    background: rgba(0, 0, 0, 0.06);
+  }
+
+  .shell .sheet.site-menu {
+    position: fixed;
+    inset: 0;
+    z-index: 95;
+    display: flex;
+    flex-direction: column;
+    max-height: none;
+    padding: var(--safe-t, 0px) 20px calc(20px + env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: 0;
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: none;
+    opacity: 0;
+    transform: translateY(-12px);
+    visibility: hidden;
+    transition: opacity 0.25s var(--ease), transform 0.35s var(--ease), visibility 0s linear 0.35s;
+  }
+
+  .shell .sheet.site-menu.open {
+    opacity: 1;
+    transform: none;
+    visibility: visible;
+    transition: opacity 0.25s var(--ease), transform 0.35s var(--ease);
+  }
+
+  .site-menu-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 56px;
+    flex: none;
+  }
+
+  .site-menu-head .brand {
+    font-size: 19px;
+    gap: 8px;
+  }
+
+  .site-menu-close {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-right: -8px;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--ink);
+    cursor: pointer;
+  }
+
+  .site-menu-close svg {
+    width: 24px;
+    height: 24px;
+  }
+
+  .site-menu-links {
+    display: flex;
+    flex-direction: column;
+    margin-top: 12px;
+  }
+
+  .site-menu-links a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 72px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .site-menu-links a span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .site-menu-links b {
+    font-size: 24px;
+    font-weight: 650;
+    letter-spacing: -0.03em;
+  }
+
+  .site-menu-links small {
+    color: var(--ink-3);
+    font-size: 14px;
+  }
+
+  .site-menu-links svg {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    color: var(--ink-3);
+  }
+
+  .site-menu-links a[aria-current="page"] b {
+    color: var(--signal-ink);
+  }
+
+  .site-menu-foot {
+    margin-top: auto;
+    padding-top: 28px;
+    text-align: center;
+  }
+
+  .site-menu-foot .btn {
+    width: 100%;
+    height: 54px;
+  }
+
+  .site-menu-foot p {
+    margin: 14px 0 0;
+    color: var(--ink-3);
+    font-size: 13px;
+  }
+
+  /* About: a bar of the page's sections that stays under the top bar. */
+  .page-chips {
+    position: sticky;
+    top: 56px;
+    z-index: 40;
+    display: flex;
+    gap: 8px;
+    margin-bottom: 8px;
+    padding: 10px 20px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    background: var(--paper);
+    box-shadow: 0 1px 0 var(--line);
+  }
+
+  .page-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .page-chips a {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    height: 36px;
+    padding: 0 16px;
+    border-radius: 999px;
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--ink-2);
+    font-size: 14.5px;
+    font-weight: 550;
+    text-decoration: none;
+  }
+
+  .page-chips a[aria-current="true"] {
+    background: var(--ink);
+    box-shadow: none;
+    color: var(--paper);
+  }
+
+  .about-block {
+    scroll-margin-top: 112px;
+  }
+}
+
 @media (max-width: 760px) {
+  /* ---- Top bar ---- */
   .site-nav {
     background: var(--paper);
     backdrop-filter: none;
@@ -1444,9 +1676,14 @@
     height: 56px;
   }
 
+  .site-nav .brand {
+    font-size: 19px;
+    gap: 8px;
+  }
+
   .site-nav .btn-sm {
-    height: 38px;
-    min-height: 38px;
+    height: 36px;
+    min-height: 36px;
     padding: 0 16px;
     font-size: 14.5px;
   }
@@ -1455,125 +1692,366 @@
     width: calc(100% - 40px);
   }
 
-  .hero {
-    padding-top: 44px;
-  }
-
+  /* ---- Phone type scale ---- */
   .eyebrow {
-    margin-bottom: 12px;
+    margin-bottom: 10px;
     font-size: 14px;
   }
 
   .display {
-    font-size: clamp(54px, 17vw, 80px);
-  }
-
-  .lede {
-    margin-top: 20px;
-    font-size: 18px;
-    line-height: 1.45;
-  }
-
-  .hero-ctas {
-    flex-direction: column;
-    gap: 14px;
-    margin-top: 28px;
-  }
-
-  .hero-ctas .btn-lg {
-    width: min(100%, 320px);
-    height: 52px;
-  }
-
-  .showcase {
-    margin-top: 44px;
-    width: calc(100% - 24px);
-  }
-
-  .section {
-    padding: 72px 0;
-  }
-
-  .section-tight {
-    padding: 56px 0;
-  }
-
-  .finale {
-    padding: 48px 0 56px;
+    font-size: clamp(48px, 14.5vw, 60px);
+    line-height: 0.95;
   }
 
   .headline {
-    font-size: clamp(36px, 10.6vw, 52px);
-    line-height: 1.02;
+    font-size: clamp(30px, 8.6vw, 36px);
+    line-height: 1.06;
+    letter-spacing: -0.04em;
   }
 
   .subhead {
-    margin-top: 14px;
-    font-size: 17.5px;
+    margin-top: 12px;
+    font-size: 16.5px;
+    line-height: 1.5;
   }
 
-  .lang-picker {
-    margin-top: 32px;
-    gap: 12px;
+  .lede {
+    margin-top: 18px;
+    font-size: 17px;
+    line-height: 1.5;
   }
 
-  .lang-card {
-    padding: 24px;
+  /* ---- Rhythm ---- */
+  .section {
+    padding: 64px 0;
   }
 
-  .split {
-    gap: 36px;
+  .section-tight {
+    padding: 52px 0;
   }
 
-  /* Numbers: a compact list, each with a rule above it. */
-  .specs,
+  /* ---- Hero ---- */
+  .hero {
+    padding-top: 40px;
+  }
+
+  .hero-ctas {
+    flex-direction: row;
+    justify-content: center;
+    gap: 18px;
+    margin-top: 26px;
+  }
+
+  .hero-ctas .btn-lg {
+    width: auto;
+    height: 50px;
+    padding: 0 24px;
+    font-size: 16px;
+  }
+
+  .link-arrow {
+    font-size: 16px;
+  }
+
+  .showcase {
+    width: calc(100% - 40px);
+    margin-top: 40px;
+    aspect-ratio: 4 / 5;
+    border-radius: 28px;
+  }
+
+  .showcase .chip-row {
+    top: 16px;
+    left: 16px;
+    right: 16px;
+    font-size: 12px;
+  }
+
+  .hero-foot {
+    margin-top: 16px;
+    font-size: 12.5px;
+  }
+
+  /* ---- Why: three numbers as compact rows ---- */
   .why .specs {
     grid-template-columns: 1fr;
     row-gap: 0;
     margin-top: 28px;
   }
 
-  .spec-cell {
-    padding: 22px 0;
+  .why .spec-cell {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr);
+    align-items: start;
+    gap: 14px;
+    padding: 18px 0;
     border-bottom: 1px solid var(--line);
   }
 
-  .spec-cell:last-child {
+  .why .spec-cell:last-child {
     border-bottom: 0;
   }
 
+  .why .spec-value {
+    font-size: 36px;
+  }
+
+  .why .spec-label {
+    margin-top: 2px;
+    max-width: none;
+    font-size: 14.5px;
+    line-height: 1.45;
+  }
+
+  .spec-label cite {
+    margin-top: 6px;
+    font-size: 11.5px;
+  }
+
+  /* ---- Conversation ---- */
+  .split {
+    gap: 32px;
+  }
+
+  .bullets {
+    gap: 14px;
+    margin-top: 22px;
+  }
+
+  .bullets li {
+    font-size: 15.5px;
+  }
+
+  .convo-mock {
+    border-radius: 26px;
+  }
+
+  /* ---- Languages: the two side by side ---- */
+  .lang-picker {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 28px;
+  }
+
+  .lang-card {
+    min-height: 0;
+    padding: 18px 16px 18px;
+    border-radius: 22px;
+  }
+
+  .lang-card .check {
+    top: 14px;
+    right: 14px;
+    width: 24px;
+    height: 24px;
+  }
+
+  .lang-code {
+    font-size: 44px;
+  }
+
+  .lang-name {
+    margin-top: 10px;
+    font-size: 15px;
+    line-height: 1.25;
+  }
+
+  .lang-desc {
+    font-size: 13.5px;
+    line-height: 1.4;
+  }
+
+  .lang-card .vocab {
+    display: none;
+  }
+
+  .picker-cta {
+    margin-top: 22px;
+    gap: 16px;
+  }
+
+  .picker-cta .btn-lg {
+    width: 100%;
+    height: 52px;
+  }
+
+  /* ---- Swipeable rows: steps and features ---- */
+  .steps,
+  .features {
+    display: flex;
+    gap: 12px;
+    margin: 28px -20px 0;
+    padding: 0 20px 4px;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scroll-padding: 0 20px;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+
+  .steps::-webkit-scrollbar,
+  .features::-webkit-scrollbar {
+    display: none;
+  }
+
+  .step,
+  .feature {
+    flex: 0 0 84%;
+    scroll-snap-align: start;
+  }
+
+  /* Cards in a sideways row are shown as they are, not faded in on scroll. */
+  .steps .reveal,
+  .features .reveal {
+    opacity: 1;
+    transform: none;
+  }
+
+  .step {
+    min-height: 0;
+    padding: 18px 18px 20px;
+    border-radius: 24px;
+  }
+
+  .step-visual {
+    height: 150px;
+    margin: 0 0 18px;
+    border-radius: 16px;
+  }
+
+  .step h3 {
+    font-size: 20px;
+  }
+
+  .step p {
+    font-size: 15px;
+    line-height: 1.5;
+  }
+
+  .step .spec {
+    padding-top: 16px;
+    font-size: 12px;
+  }
+
+  .feature {
+    padding: 20px 18px 22px;
+    border-radius: 24px;
+  }
+
+  .feature-tag {
+    margin-bottom: 12px;
+  }
+
+  .feature h3 {
+    font-size: 19px;
+  }
+
+  .feature p {
+    font-size: 15px;
+  }
+
+  /* ---- Hello in eight languages ---- */
+  .hello-cloud {
+    gap: 2px 18px;
+    margin-top: 28px;
+    font-size: 32px;
+  }
+
+  .hello-legend {
+    margin-top: 20px;
+    font-size: 14px;
+  }
+
+  /* ---- Learns ---- */
+  .teach-mock {
+    border-radius: 26px;
+  }
+
+  .honest {
+    margin-top: 16px;
+    padding: 20px 18px;
+    border-radius: 22px;
+  }
+
+  .honest h3 {
+    font-size: 17px;
+  }
+
+  .honest ul {
+    font-size: 14.5px;
+  }
+
+  /* ---- Built to be trusted: a 2 × 2 grid ---- */
+  .specs {
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+    margin-top: 24px;
+  }
+
+  .spec-cell {
+    padding: 18px 14px 18px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .spec-cell:nth-last-child(-n + 2) {
+    border-bottom: 0;
+  }
+
+  /* (The three numbers above are a list, not a grid: keep their rules.) */
+  .why .spec-cell:nth-last-child(2) {
+    border-bottom: 1px solid var(--line);
+  }
+
   .spec-value {
-    font-size: 48px;
+    font-size: 40px;
   }
 
   .spec-label {
     max-width: none;
     margin-top: 8px;
+    font-size: 14px;
+    line-height: 1.45;
   }
 
-  .steps {
-    gap: 12px;
-    margin-top: 32px;
+  /* ---- Finale and footer ---- */
+  .finale {
+    padding: 48px 0 56px;
+  }
+
+  .finale .hero-ctas .btn-lg {
+    width: 100%;
   }
 
   .footnote {
-    margin-top: 36px;
+    margin-top: 28px;
+    font-size: 12.5px;
+  }
+
+  .site-footer {
+    padding: 20px 0 32px;
   }
 
   .site-footer .wrap {
-    flex-direction: column;
+    flex-direction: column-reverse;
     align-items: flex-start;
-    gap: 6px;
+    gap: 10px;
   }
 
   /* Links a thumb can hit: 44px tall without moving the text around them. */
   .site-footer nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
     gap: 0 24px;
+    width: 100%;
   }
 
   .site-footer nav a {
-    display: inline-block;
-    padding: 12px 0;
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    border-bottom: 1px solid var(--line);
+    font-size: 14.5px;
+    color: var(--ink-2);
   }
 
   .spec-label cite a,
@@ -1583,20 +2061,43 @@
     margin: -12px 0;
   }
 
-  /* About */
+  /* ---- About ---- */
   .about {
     padding-top: 0;
   }
 
   .about .section-tight:first-child {
-    padding-top: 36px;
+    padding: 28px 0 32px;
+  }
+
+  .about .headline {
+    font-size: clamp(32px, 9.4vw, 40px);
+  }
+
+  .callout {
+    margin-top: 20px;
+    padding: 16px 18px;
+    border-radius: 18px;
+    font-size: 15px;
   }
 
   .about-block {
-    padding: 44px 0;
+    padding: 36px 0;
   }
 
   .about h2 {
-    font-size: 26px;
+    margin-bottom: 12px;
+    font-size: 24px;
+  }
+
+  .about h3 {
+    margin-top: 24px;
+    font-size: 17px;
+  }
+
+  .about .prose p,
+  .about .prose li {
+    font-size: 15.5px;
+    line-height: 1.6;
   }
 }

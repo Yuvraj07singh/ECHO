@@ -7,6 +7,6 @@ MediaPipe landmark extraction, LSTM+Attention sequence modelling, and
 multi-language translation.
 """
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 __author__ = "ECHO Team"
 __all__ = ["__version__"]
