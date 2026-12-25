@@ -51,8 +51,23 @@
       try { hands = await mp.HandLandmarker.createFromOptions(fileset, handOptions('CPU')); } catch (__) { hands = null; }
     }
     const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
-    // A wrist the body tracker places inside the picture: a hand may be there.
-    const wristInView = (p) => !!p && p.x > 0.02 && p.x < 0.98 && p.y > 0.02 && p.y < 0.98;
+    // A body-tracker wrist worth going by: in the picture and confidently placed.
+    const wristSeen = (p) => !!p && p.x > 0.02 && p.x < 0.98 && p.y > 0.02 && p.y < 0.98
+      && (p.visibility === undefined || p.visibility > 0.5);
+    // Two results for one physical hand: the trackers sometimes find the same hand twice (Holistic
+    // in both its left and right slots, or the hand tracker again).  The 21 points of one hand
+    // land almost on top of each other, point by point; two real hands, even touching, don't.
+    const sameHand = (a, b) => {
+      if (!a || !b) return false;
+      let x0 = 1, y0 = 1, x1 = 0, y1 = 0, sum = 0;
+      for (let i = 0; i < 21; i += 1) {
+        const p = a[i];
+        x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y);
+        sum += Math.sqrt(dist2(p, b[i]));
+      }
+      const size = Math.max(x1 - x0, y1 - y0, 0.02);
+      return sum / 21 < 0.35 * size;
+    };
 
     // --- Steadier points -------------------------------------------------
     // One Euro filter (Casiez et al., CHI 2012): smooths jitter strongly
@@ -95,41 +110,56 @@
     const HOLD_FRAMES = 2;
     const held = [null, null];
     const missed = [0, 0];
-    const hold = (k, h) => {
+    const hold = (k, h, other) => {
       if (h) { held[k] = h; missed[k] = 0; return h; }
+      // The hand moved to the other slot: don't also keep its old copy here.
+      if (held[k] && sameHand(held[k], other)) held[k] = null;
       if (held[k] && missed[k] < HOLD_FRAMES) { missed[k] += 1; return held[k]; }
       held[k] = null;
       return null;
     };
-    /** Put hands from the hand tracker into the left/right slots Holistic left empty. */
+    /** Which side a hand is, in order of trust: where it was a moment ago, a confidently placed
+     *  body wrist, then the hand model's own guess (cat: its handedness, if any). */
+    const sideOf = (h, pose, cat) => {
+      if (held[0] && sameHand(held[0], h)) return 'left';
+      if (held[1] && sameHand(held[1], h)) return 'right';
+      // Pose 15/16 = the person's left/right wrist.
+      const l = pose && wristSeen(pose[15]);
+      const r = pose && wristSeen(pose[16]);
+      if (l && r) return dist2(pose[15], h[0]) <= dist2(pose[16], h[0]) ? 'left' : 'right';
+      if (l || r) {
+        const w = l ? pose[15] : pose[16];
+        const near = dist2(w, h[0]) < 0.04; // within a fifth of the picture
+        return (l === near) ? 'left' : 'right';
+      }
+      // The hand model assumes a mirrored (selfie) image; ours is not mirrored, so its "Left" is
+      // the person's right hand.
+      if (cat) return cat.categoryName === 'Left' ? 'right' : 'left';
+      return 'right';
+    };
+
+    /** Put hands from the hand tracker into the slots Holistic left empty; returns [lh, rh, added]. */
     const fillHands = (lh, rh, pose, found) => {
-      if (!found || !found.landmarks || !found.landmarks.length) return [lh, rh];
+      let added = 0;
+      if (!found || !found.landmarks || !found.landmarks.length) return [lh, rh, added];
       for (let k = 0; k < found.landmarks.length; k += 1) {
         const h = found.landmarks[k];
         if (!h || h.length !== 21) continue;
-        const w = h[0];
-        // Already tracked by Holistic? (same wrist)
-        if ((lh && dist2(lh[0], w) < 0.0025) || (rh && dist2(rh[0], w) < 0.0025)) continue;
+        if (sameHand(h, lh) || sameHand(h, rh)) continue; // a hand we already have
         let slot;
         if (lh && !rh) slot = 'right';
         else if (rh && !lh) slot = 'left';
-        else if (pose && pose[15] && pose[16]) {
-          // Pose 15/16 = the person's left/right wrist.
-          slot = dist2(pose[15], w) <= dist2(pose[16], w) ? 'left' : 'right';
-        } else {
-          // The hand model assumes a mirrored (selfie) image; ours is not
-          // mirrored, so its "Left" is the person's right hand.
-          const cat = found.handedness && found.handedness[k] && found.handedness[k][0];
-          slot = cat && cat.categoryName === 'Left' ? 'right' : 'left';
-        }
-        if (slot === 'left' && !lh) lh = h;
-        else if (slot === 'right' && !rh) rh = h;
+        else slot = sideOf(h, pose, found.handedness && found.handedness[k] && found.handedness[k][0]);
+        if (slot === 'left' && !lh) { lh = h; added += 1; }
+        else if (slot === 'right' && !rh) { rh = h; added += 1; }
       }
-      return [lh, rh];
+      return [lh, rh, added];
     };
 
     let lastTs = 0;
-    let noBody = 0;
+    let frameNo = 0;
+    let relied = false; // the hand tracker supplied a hand last frame
+    let quiet = 0;      // frames in a row with no hand at all
     const r5 = (v) => Math.round(v * 1e5) / 1e5;
     const push = (out, p) => {
       if (p) out.push(r5(p.x), r5(p.y), r5(p.z || 0));
@@ -148,18 +178,36 @@
         let lh = res.leftHandLandmarks && res.leftHandLandmarks[0];
         let rh = res.rightHandLandmarks && res.rightHandLandmarks[0];
         const pose = res.poseLandmarks && res.poseLandmarks[0];
-        // Ask the hand tracker only when a wrist is in the picture but its
-        // hand was missed (or there is no body to go by) — not every frame.
-        const missing = (!lh && (!pose || wristInView(pose[15]))) || (!rh && (!pose || wristInView(pose[16])));
-        // With no body in view at all, look for a hand only every 3rd frame.
-        noBody = pose ? 0 : noBody + 1;
-        if (hands && missing && (pose || noBody % 3 === 1)) {
+        frameNo += 1;
+        // Holistic put one hand in both slots: keep the side it was on, or the likelier one.
+        if (lh && rh && sameHand(lh, rh)) {
+          if (sideOf(lh, pose, null) === 'left') rh = null;
+          else lh = null;
+        }
+        // Holistic looks for hands only where the body tracker puts the wrists, and with the arms
+        // out of view (sitting close, a phone held near) it puts them below the picture, missing a
+        // hand in plain sight.  So the hand tracker, with its own palm detector, is asked whenever
+        // a hand is missing: every frame while it supplies one or nothing is found, and every 3rd
+        // frame for a possible second hand.  After half a second with no hand, every 2nd frame.
+        const count = (lh ? 1 : 0) + (rh ? 1 : 0);
+        let ask = false;
+        if (hands && count < 2) {
+          if (relied) ask = true;
+          else if (count === 0) ask = quiet < 15 || frameNo % 2 === 0;
+          else ask = frameNo % 3 === 0;
+        }
+        relied = false;
+        if (ask) {
           try {
-            [lh, rh] = fillHands(lh, rh, pose, hands.detectForVideo(image, ts));
+            let added;
+            [lh, rh, added] = fillHands(lh, rh, pose, hands.detectForVideo(image, ts));
+            relied = added > 0;
           } catch (_) { /* keep what Holistic found */ }
         }
-        lh = hold(0, lh);
-        rh = hold(1, rh);
+        const nowL = lh;
+        lh = hold(0, lh, rh);
+        rh = hold(1, rh, nowL);
+        quiet = lh || rh ? 0 : quiet + 1;
         const face = res.faceLandmarks && res.faceLandmarks[0];
         const vector = [];
         for (let i = 0; i < 21; i += 1) push(vector, lh && lh[i]);

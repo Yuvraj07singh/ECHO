@@ -409,7 +409,7 @@
   let trackerPromise = null;
   let cpuTrackerPromise = null;
   // Bump when tracker-build.js or track-worker.js change (browsers cache them).
-  const TRACKER_V = '1';
+  const TRACKER_V = '2';
   let builderPromise = null;
 
   function loadTrackerBuilder() {

@@ -28,6 +28,16 @@ All notable changes to Echo are documented in this file. The format follows
 - The public server's package versions are generated from requirements.txt, the single place pins
   live. Lint and type checks target Python 3.13, the version Echo requires.
 
+### Fixed
+
+- Hands in plain view were missed when the arms were out of the picture (sitting close, a phone held
+  near): the hand tracker was asked only when the body tracker placed a wrist in view. It is now
+  asked whenever a hand is missing.
+- One hand was sometimes drawn and read as two: the same hand found by both trackers, or put in
+  both the left and right slots, is now recognised as one by comparing all 21 points, not only the
+  wrist. On recorded one-handed signs, frames showing a second, phantom hand fell from up to 53% to
+  0%.
+
 ### Security
 
 - Every WebSocket on a public server requires an `Origin` header from Echo's own pages; before,
