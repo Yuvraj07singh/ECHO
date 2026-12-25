@@ -3,7 +3,7 @@
 #   pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
 
 # --- serving ---
-fastapi==0.165.0
+fastapi==0.168.4
 uvicorn[standard]==0.55.0
 websockets==17.4
 jinja2==3.1.6
