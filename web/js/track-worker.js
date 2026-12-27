@@ -13,7 +13,7 @@ self.onmessage = async (event) => {
   if (m.type === 'init') {
     try {
       tracker = await self.EchoBuildTracker(m.cfg);
-      self.postMessage({ type: 'ready', delegate: tracker.delegate, handTracker: tracker.handTracker });
+      self.postMessage({ type: 'ready', delegate: tracker.delegate, handTracker: tracker.handTracker, handDelegate: tracker.handDelegate });
     } catch (err) {
       self.postMessage({ type: 'error', message: String((err && err.message) || err) });
     }

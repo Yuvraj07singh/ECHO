@@ -28,6 +28,8 @@ Environment overrides (take precedence over ``config.yaml``)::
     ECHO_SESSIONS_PER_IP      live sessions open at once per visitor
     ECHO_DAILY_MINUTES_PER_IP live-session minutes per visitor per day
     ECHO_DAILY_MINUTES        live-session minutes for everyone per day (caps a cloud bill)
+    ECHO_KEEP_AWAKE           "0" stops the server requesting its own health page every 10 minutes
+                              (on where RENDER_EXTERNAL_URL or ECHO_KEEP_AWAKE_URL gives the address)
 """
 
 from __future__ import annotations
@@ -286,8 +288,19 @@ async def _lifespan(app: FastAPI):
         "start_time": time.time(),
     }
 
+    # Free hosting stops a quiet service; it requests its own health page to stay up.
+    from echo.api.keepawake import INTERVAL_SECONDS, keep_awake, keep_awake_url
+
+    awake_task = None
+    awake_url = keep_awake_url()
+    if awake_url:
+        awake_task = asyncio.create_task(keep_awake(awake_url))
+        logger.info("Keeping the service awake: %s every %d minutes.", awake_url, INTERVAL_SECONDS // 60)
+
     yield
 
+    if awake_task is not None:
+        awake_task.cancel()
     if pipeline is not None:
         try:
             pipeline.cleanup()

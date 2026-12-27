@@ -4,7 +4,8 @@
 (function (root) {
   'use strict';
 
-  /** cfg: { MP_BASE, MP_VER, forceCPU, POSE_IDX, FACE_IDX, FACE_CHANNELS } → { delegate, handTracker, detect(image, ts) } */
+  /** cfg: { MP_BASE, MP_VER, forceCPU, handDelegate?, POSE_IDX, FACE_IDX, FACE_CHANNELS }
+   *  → { delegate, handTracker, handDelegate, detect(image, ts) } */
   root.EchoBuildTracker = async function buildTracker(cfg) {
     const { MP_BASE, MP_VER, forceCPU, POSE_IDX, FACE_IDX, FACE_CHANNELS } = cfg;
     if (typeof WebAssembly !== 'object') throw new Error('WebAssembly unavailable');
@@ -45,9 +46,19 @@
       minHandPresenceConfidence: 0.5,
       minTrackingConfidence: 0.5,
     });
+    // On Android phones MediaPipe's GPU mode starts without complaint and then misses hands the
+    // CPU mode finds (reported by others; seen in a phone recording where hands in plain view went
+    // untracked that the same frames on a computer track).  So there the hand tracker runs on the
+    // CPU, and Holistic, which does the body and face, stays on the GPU for speed.
+    // cfg.handDelegate ('CPU' | 'GPU') overrides, for testing on a given phone.
+    const ua = (root.navigator && root.navigator.userAgent) || '';
+    let handDelegate = cfg.handDelegate === 'CPU' || cfg.handDelegate === 'GPU' ? cfg.handDelegate
+      : delegate === 'GPU' && /Android/i.test(ua) ? 'CPU' : delegate;
+    if (forceCPU) handDelegate = 'CPU';
     try {
-      hands = await mp.HandLandmarker.createFromOptions(fileset, handOptions(delegate));
+      hands = await mp.HandLandmarker.createFromOptions(fileset, handOptions(handDelegate));
     } catch (_) {
+      handDelegate = 'CPU';
       try { hands = await mp.HandLandmarker.createFromOptions(fileset, handOptions('CPU')); } catch (__) { hands = null; }
     }
     const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
@@ -67,6 +78,22 @@
       }
       const size = Math.max(x1 - x0, y1 - y0, 0.02);
       return sum / 21 < 0.35 * size;
+    };
+    const box = (h) => {
+      let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+      for (const p of h) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+      return { x0, y0, x1, y1, area: Math.max(x1 - x0, 1e-4) * Math.max(y1 - y0, 1e-4) };
+    };
+    // A small "hand" lying inside a bigger one: in a curled hand (a C or an O) the palm detector
+    // can find a second hand in the fingers.  Two real hands are about the same size, so one
+    // much smaller and mostly inside the other is part of it.
+    const inside = (small, big) => {
+      if (!small || !big) return false;
+      const a = box(small), b = box(big);
+      if (a.area > 0.4 * b.area) return false;
+      const ix = Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0));
+      const iy = Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+      return ix * iy >= 0.7 * a.area;
     };
 
     // --- Steadier points -------------------------------------------------
@@ -113,7 +140,7 @@
     const hold = (k, h, other) => {
       if (h) { held[k] = h; missed[k] = 0; return h; }
       // The hand moved to the other slot: don't also keep its old copy here.
-      if (held[k] && sameHand(held[k], other)) held[k] = null;
+      if (held[k] && (sameHand(held[k], other) || inside(held[k], other))) held[k] = null;
       if (held[k] && missed[k] < HOLD_FRAMES) { missed[k] += 1; return held[k]; }
       held[k] = null;
       return null;
@@ -146,6 +173,10 @@
         const h = found.landmarks[k];
         if (!h || h.length !== 21) continue;
         if (sameHand(h, lh) || sameHand(h, rh)) continue; // a hand we already have
+        if (inside(h, lh) || inside(h, rh)) continue;      // a phantom in the fingers of one
+        // What we had was the phantom, inside the hand just found: keep the real one instead.
+        if (inside(lh, h)) { lh = h; added += 1; continue; }
+        if (inside(rh, h)) { rh = h; added += 1; continue; }
         let slot;
         if (lh && !rh) slot = 'right';
         else if (rh && !lh) slot = 'left';
@@ -169,6 +200,7 @@
     return {
       delegate,
       handTracker: !!hands,
+      handDelegate: hands ? handDelegate : '',
       /** Track one frame (camera element or ImageBitmap) → { vector[189], points[42], hands } */
       detect(image, at) {
         let ts = at || performance.now();
@@ -183,7 +215,8 @@
         if (lh && rh && sameHand(lh, rh)) {
           if (sideOf(lh, pose, null) === 'left') rh = null;
           else lh = null;
-        }
+        } else if (inside(lh, rh)) lh = null;
+        else if (inside(rh, lh)) rh = null;
         // Holistic looks for hands only where the body tracker puts the wrists, and with the arms
         // out of view (sitting close, a phone held near) it puts them below the picture, missing a
         // hand in plain sight.  So the hand tracker, with its own palm detector, is asked whenever
@@ -224,11 +257,12 @@
           for (const c of shapes.categories) byName[c.categoryName] = c.score;
           expr = FACE_CHANNELS.map((n) => Math.round((byName[n] || 0) * 1000) / 1000);
         }
-        // Hands at (or below) the bottom edge: signs get cut off there.  A wrist
-        // the body tracker places below the picture, or a hand touching the edge.
-        const lowWrist = (p, h) => !h && !!p && p.y > 0.97 && (p.visibility === undefined || p.visibility > 0.3);
+        // Hands at (or below) the bottom edge: signs get cut off there.  A hand touching the edge,
+        // or, with no hand in view, a wrist the body tracker places below the picture.  With one
+        // hand signing, the other resting below the picture is normal, not a reason to move back.
+        const lowWrist = (p) => !!p && p.y > 0.97 && (p.visibility === undefined || p.visibility > 0.3);
         const lowHand = (h) => !!h && h.some((q) => q.y > 0.97);
-        const low = !!pose && (lowWrist(pose[15], lh) || lowWrist(pose[16], rh)) || lowHand(lh) || lowHand(rh);
+        const low = lowHand(lh) || lowHand(rh) || (!lh && !rh && !!pose && (lowWrist(pose[15]) || lowWrist(pose[16])));
         return { vector, points, hands: !!(lh || rh), low, face: expr, ts };
       },
     };
