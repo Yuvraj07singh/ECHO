@@ -18,6 +18,9 @@ All notable changes to Echo are documented in this file. The format follows
 - Browser tests in CI: every page opens in headless Chrome at phone and laptop sizes, and fails on
   a script error or horizontal overflow.
 - Dependency audit in CI (pip-audit, with a CycloneDX SBOM) and CodeQL code scanning.
+- The public demo keeps itself awake: on Render the server requests its own health page every 10
+  minutes, so visitors no longer wait half a minute for a stopped service to start. The scheduled
+  GitHub workflow, which GitHub ran only every few hours, is now the backup.
 
 ### Changed
 

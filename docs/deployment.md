@@ -40,6 +40,14 @@ The live demo runs on Render's free plan as a single Docker web service.
 Render sits behind Cloudflare, so the build sets `ECHO_CLIENT_IP_HEADER=cf-connecting-ip` to identify
 visitors for rate limiting.
 
+Render's free plan stops a service after 15 minutes without a request, and the next visitor waits
+half a minute or more while it starts. The server therefore requests its own health page every 10
+minutes (`echo/api/keepawake.py`), at the public address Render gives it in `RENDER_EXTERNAL_URL`.
+The request goes out and back in through Render's front door, so it counts as a visit. One always-on
+service uses at most 744 of the 750 free instance-hours in a month. `ECHO_KEEP_AWAKE=0` turns this
+off. The *Keep demo awake* workflow is a backup that wakes the service if it ever stops; GitHub runs
+its 10-minute schedule only every few hours, so it can't keep the service up alone.
+
 ### AWS (EC2 behind CloudFront)
 
 [`infra/aws/echo.yaml`](../infra/aws/echo.yaml) is a CloudFormation template that runs the same
