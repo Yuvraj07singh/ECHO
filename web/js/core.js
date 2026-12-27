@@ -409,8 +409,15 @@
   let trackerPromise = null;
   let cpuTrackerPromise = null;
   // Bump when tracker-build.js or track-worker.js change (browsers cache them).
-  const TRACKER_V = '2';
+  const TRACKER_V = '3';
   let builderPromise = null;
+  // ?hands=cpu|gpu on a camera page picks the hand tracker's processor (to compare on one phone).
+  const HAND_DELEGATE = (() => {
+    try {
+      const v = (new URLSearchParams(location.search).get('hands') || '').toUpperCase();
+      return v === 'CPU' || v === 'GPU' ? v : undefined;
+    } catch (_) { return undefined; }
+  })();
 
   function loadTrackerBuilder() {
     if (self.EchoBuildTracker) return Promise.resolve();
@@ -469,6 +476,7 @@
           resolve({
             delegate: m.delegate,
             handTracker: m.handTracker,
+            handDelegate: m.handDelegate,
             inWorker: true,
             async detectAsync(video) {
               const ts = performance.now();
@@ -512,7 +520,7 @@
           reject(new Error(message));
         }
       };
-      worker.postMessage({ type: 'init', cfg: { MP_BASE, MP_VER, forceCPU, POSE_IDX, FACE_IDX, FACE_CHANNELS } });
+      worker.postMessage({ type: 'init', cfg: { MP_BASE, MP_VER, forceCPU, handDelegate: HAND_DELEGATE, POSE_IDX, FACE_IDX, FACE_CHANNELS } });
     });
     promise.catch(() => {
       if (forceCPU) cpuWorkerPromise = null;
@@ -562,7 +570,7 @@
     if (!forceCPU && trackerPromise) return trackerPromise;
     const promise = (async () => {
       await loadTrackerBuilder();
-      return self.EchoBuildTracker({ MP_BASE, MP_VER, forceCPU, POSE_IDX, FACE_IDX, FACE_CHANNELS });
+      return self.EchoBuildTracker({ MP_BASE, MP_VER, forceCPU, handDelegate: HAND_DELEGATE, POSE_IDX, FACE_IDX, FACE_CHANNELS });
     })();
     // A failed start may succeed later (e.g. after a reload of the models): don't keep the failure.
     promise.catch(() => {
@@ -654,7 +662,10 @@
 
     const setMode = (m) => {
       mode = m;
-      if (o.onMode) o.onMode(m, tracker ? tracker.delegate : '');
+      // "GPU · hands CPU" when the hand tracker runs on another processor than the rest.
+      const chip = tracker && tracker.handDelegate && tracker.handDelegate !== tracker.delegate
+        ? `${tracker.delegate} · hands ${tracker.handDelegate}` : tracker ? tracker.delegate : '';
+      if (o.onMode) o.onMode(m, chip);
     };
 
     // On-device tracking failed for good: use the server if it tracks hands, otherwise say so.
@@ -911,7 +922,7 @@
       setMode('loading');
       try {
         tracker = await loadBestTracker();
-        console.info(`Echo tracking: ${tracker.inWorker ? 'background' : 'page'}, ${tracker.delegate}, hand tracker ${tracker.handTracker ? 'on' : 'off'}`);
+        console.info(`Echo tracking: ${tracker.inWorker ? 'background' : 'page'}, ${tracker.delegate}, hand tracker ${tracker.handTracker ? `on (${tracker.handDelegate || '?'})` : 'off'}`);
         setMode('device');
       } catch (err) {
         await giveUpOnDevice(err);

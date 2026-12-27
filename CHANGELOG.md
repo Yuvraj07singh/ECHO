@@ -37,6 +37,15 @@ All notable changes to Echo are documented in this file. The format follows
   both the left and right slots, is now recognised as one by comparing all 21 points, not only the
   wrist. On recorded one-handed signs, frames showing a second, phantom hand fell from up to 53% to
   0%.
+- A curled hand (a C or an O) was sometimes read as two: the palm detector found a small second hand
+  in its fingers. A much smaller hand lying mostly inside another is now treated as part of it.
+- On Android phones the hand tracker runs on the CPU. There, MediaPipe's GPU mode starts without
+  error but misses hands: a phone recording showed hands in plain view going untracked that the same
+  frames track on a computer. Body and face tracking stay on the GPU. `?hands=gpu` or `?hands=cpu`
+  on a camera page overrides the choice, and the tracking badge names it ("GPU · hands CPU").
+- "Hands too low: move back a little" no longer shows while one hand signs and the other rests
+  below the picture; it shows when a hand touches the bottom edge, or no hand is in view and a
+  wrist is below it.
 
 ### Security
 
