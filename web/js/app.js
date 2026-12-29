@@ -21,6 +21,7 @@
     node.title = title;
     node.classList.toggle('hidden', !text);
     node.classList.toggle('warn', mode === 'failed');
+    node.classList.toggle('loading', mode === 'loading'); // phones show only these two states
   }
 
   // =======================================================================
@@ -72,6 +73,7 @@
     let idleTimer = null;
     let latestTracked = null;
     let handsLow = false;
+    let deviceSpeed = false; // the fps badge shows on-device tracking speed
 
     // Languages the server should translate into: primary first, then extras.
     function requestedTargets() {
@@ -105,6 +107,12 @@
         landmarkBadge.className = low ? 'chip warn' : has ? 'chip ok' : 'chip';
       },
       onPrediction: handlePrediction,
+      // Tracked on this device: show how fast (the server's count only sees frames it was sent).
+      onSpeed: (sp) => {
+        deviceSpeed = true;
+        fpsBadge.textContent = `${Math.round(sp.fps)} fps · ${Math.round(sp.ms)} ms`;
+        fpsBadge.title = `Tracked ${Math.round(sp.fps)} times a second, ${Math.round(sp.ms)} ms each${E.stagesText(sp.stages)}`;
+      },
     });
 
     E.segmented($('sign-lang'), settings.signLanguage, (v) => {
@@ -199,7 +207,7 @@
 
     function handlePrediction(data) {
       if (data.spelling) showSpelling(data.spelling);
-      if (typeof data.fps === 'number' && data.fps >= 1) {
+      if (!deviceSpeed && typeof data.fps === 'number' && data.fps >= 1) {
         const lat = typeof data.latency_ms === 'number' ? ` · ${Math.max(1, Math.round(data.latency_ms))} ms` : '';
         fpsBadge.textContent = `${data.fps.toFixed(0)} fps${lat}`;
       }
@@ -343,6 +351,7 @@
         toggleCamBtn.classList.remove('hidden');
         camStatus.innerHTML = '<span class="dot live"></span>Live';
         camBtnLabel.textContent = 'Stop camera';
+        $('camera-btn-short').textContent = 'Stop';
         toggleCamBtn.className = 'btn btn-quiet';
         signStream.start();
         coachBtn.classList.remove('hidden');
@@ -371,6 +380,7 @@
       toggleCamBtn.classList.add('hidden');
       camStatus.innerHTML = '<span class="dot"></span>Camera off';
       camBtnLabel.textContent = 'Start camera';
+      $('camera-btn-short').textContent = 'Start';
       toggleCamBtn.className = 'btn btn-snow';
       fpsBadge.textContent = '— fps';
       landmarkBadge.textContent = 'No hands';

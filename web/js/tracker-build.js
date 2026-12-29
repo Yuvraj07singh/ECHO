@@ -4,11 +4,33 @@
 (function (root) {
   'use strict';
 
-  /** cfg: { MP_BASE, MP_VER, forceCPU, handDelegate?, POSE_IDX, FACE_IDX, FACE_CHANNELS }
-   *  → { delegate, handTracker, handDelegate, detect(image, ts) } */
+  /** Which way to track on this device: 'holistic' (one model for body, face and hands, plus the
+   *  hand tracker for hands it misses) or 'split' (separate body, face and hand trackers).
+   *  cfg.pipeline overrides; otherwise phones and tablets split, computers use Holistic. */
+  root.EchoTrackPipeline = function trackPipeline(want, ua) {
+    if (want === 'holistic' || want === 'split') return want;
+    return /Android|iPhone|iPad|iPod|Mobi/i.test(ua || '') ? 'split' : 'holistic';
+  };
+
+  /** cfg: { MP_BASE, MP_VER, forceCPU, handDelegate?, pipeline?, role?, POSE_IDX, FACE_IDX, FACE_CHANNELS }
+   *  role: '' = the whole job; 'body' = body and face only (detect → { pose, face, shapes });
+   *  'hands' = hands only, with the body and face from a 'body' tracker running alongside in
+   *  another thread, passed to detect(image, ts, body).
+   *  → { delegate, handTracker, handDelegate, pipeline, role, detect(image, ts, body?) } */
   root.EchoBuildTracker = async function buildTracker(cfg) {
     const { MP_BASE, MP_VER, forceCPU, POSE_IDX, FACE_IDX, FACE_CHANNELS } = cfg;
     if (typeof WebAssembly !== 'object') throw new Error('WebAssembly unavailable');
+    const ua = (root.navigator && root.navigator.userAgent) || '';
+    const role = cfg.role === 'body' || cfg.role === 'hands' ? cfg.role : '';
+    // On a phone, Holistic was the slow part: it runs four models (body, face, two hands) plus the
+    // expression model on every frame, and still misses hands there, so the hand tracker ran as
+    // well.  Tracking took 100-200 ms a frame (5-10 frames a second): signs arrived as a few
+    // jerky snapshots and the drawn hand trailed the real one.  Split, each tracker does only its
+    // own part: the hand tracker finds the hands, the light body model (the one Holistic uses; the
+    // points agree to 1-2% of shoulder width) the shoulders and arms, and the face model, run
+    // every other frame (a face changes slowly), the face points and expression.  The page runs
+    // the hands in one thread and the body and face in another, side by side (roles above).
+    const pipeline = role ? 'split' : root.EchoTrackPipeline(cfg.pipeline, ua);
     const mp = await import(`${MP_BASE}/vision_bundle.mjs?v=${MP_VER}`);
     const fileset = {
       wasmLoaderPath: `${MP_BASE}/vision_wasm_internal.js?v=${MP_VER}`,
@@ -24,19 +46,53 @@
       minHandLandmarksConfidence: 0.5,
       outputFaceBlendshapes: true,
     });
-    let landmarker;
+    const poseOptions = (delegate) => ({
+      baseOptions: { modelAssetPath: `${MP_BASE}/pose_landmarker_lite.task?v=${MP_VER}`, delegate },
+      runningMode: 'VIDEO',
+      numPoses: 1,
+      minPoseDetectionConfidence: 0.5,
+      minPosePresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5,
+    });
+    const faceOptions = (delegate) => ({
+      baseOptions: { modelAssetPath: `${MP_BASE}/face_landmarker.task?v=${MP_VER}`, delegate },
+      runningMode: 'VIDEO',
+      numFaces: 1,
+      minFaceDetectionConfidence: 0.5,
+      minFacePresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5,
+      outputFaceBlendshapes: true,
+    });
+    let landmarker = null;  // Holistic
+    let body = null;        // split: body tracker
+    let faceTracker = null; // split: face tracker (optional: without it, no face points)
     let delegate = forceCPU ? 'CPU' : 'GPU';
-    try {
-      landmarker = await mp.HolisticLandmarker.createFromOptions(fileset, options(delegate));
-    } catch (err) {
-      if (delegate === 'CPU') throw err;
-      delegate = 'CPU';
-      landmarker = await mp.HolisticLandmarker.createFromOptions(fileset, options('CPU'));
+    if (role !== 'hands') {
+      const Main = pipeline === 'split' ? mp.PoseLandmarker : mp.HolisticLandmarker;
+      const mainOptions = pipeline === 'split' ? poseOptions : options;
+      let main;
+      try {
+        main = await Main.createFromOptions(fileset, mainOptions(delegate));
+      } catch (err) {
+        if (delegate === 'CPU') throw err;
+        delegate = 'CPU';
+        main = await Main.createFromOptions(fileset, mainOptions('CPU'));
+      }
+      if (pipeline === 'split') {
+        body = main;
+        try {
+          faceTracker = await mp.FaceLandmarker.createFromOptions(fileset, faceOptions(delegate));
+        } catch (_) {
+          try { faceTracker = await mp.FaceLandmarker.createFromOptions(fileset, faceOptions('CPU')); } catch (__) { faceTracker = null; }
+        }
+      } else {
+        landmarker = main;
+      }
     }
     // Holistic looks for hands only around the body it found, so it misses
     // hands when the shoulders are out of view, the person sits close, or a
     // hand moves fast.  A dedicated hand tracker (its own palm detector)
-    // fills in whatever hand Holistic missed.
+    // fills in whatever hand Holistic missed.  Split, it finds every hand.
     let hands = null;
     const handOptions = (d) => ({
       baseOptions: { modelAssetPath: `${MP_BASE}/hand_landmarker.task?v=${MP_VER}`, delegate: d },
@@ -49,18 +105,25 @@
     // On Android phones MediaPipe's GPU mode starts without complaint and then misses hands the
     // CPU mode finds (reported by others; seen in a phone recording where hands in plain view went
     // untracked that the same frames on a computer track).  So there the hand tracker runs on the
-    // CPU, and Holistic, which does the body and face, stays on the GPU for speed.
+    // CPU, and the body and face trackers stay on the GPU for speed.
     // cfg.handDelegate ('CPU' | 'GPU') overrides, for testing on a given phone.
-    const ua = (root.navigator && root.navigator.userAgent) || '';
     let handDelegate = cfg.handDelegate === 'CPU' || cfg.handDelegate === 'GPU' ? cfg.handDelegate
       : delegate === 'GPU' && /Android/i.test(ua) ? 'CPU' : delegate;
     if (forceCPU) handDelegate = 'CPU';
-    try {
-      hands = await mp.HandLandmarker.createFromOptions(fileset, handOptions(handDelegate));
-    } catch (_) {
-      handDelegate = 'CPU';
-      try { hands = await mp.HandLandmarker.createFromOptions(fileset, handOptions('CPU')); } catch (__) { hands = null; }
+    if (role !== 'body') {
+      try {
+        hands = await mp.HandLandmarker.createFromOptions(fileset, handOptions(handDelegate));
+      } catch (_) {
+        handDelegate = 'CPU';
+        try {
+          hands = await mp.HandLandmarker.createFromOptions(fileset, handOptions('CPU'));
+        } catch (err) {
+          if (pipeline === 'split') throw err; // nothing else would find the hands
+          hands = null;
+        }
+      }
     }
+    if (role === 'hands') delegate = handDelegate;
     const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
     // A body-tracker wrist worth going by: in the picture and confidently placed.
     const wristSeen = (p) => !!p && p.x > 0.02 && p.x < 0.98 && p.y > 0.02 && p.y < 0.98
@@ -197,51 +260,119 @@
       else out.push(0, 0, 0);
     };
 
+    // Split: the face tracker runs every FACE_EVERY-th frame; in between, its last answer stands.
+    const FACE_EVERY = 2;
+    let lastFace = null;
+    let lastShapes = null;
+    let bodyFrames = 0;
+    const clock = () => (root.performance ? root.performance.now() : Date.now());
+    /** Body and face on one frame (split) → { pose, face, shapes, ms: { pose, face } }. */
+    const trackBody = (image, ts) => {
+      const t0 = clock();
+      const res = body.detectForVideo(image, ts);
+      const pose = (res.landmarks && res.landmarks[0]) || null;
+      const t1 = clock();
+      if (faceTracker && bodyFrames % FACE_EVERY === 0) {
+        const f = faceTracker.detectForVideo(image, ts);
+        lastFace = (f.faceLandmarks && f.faceLandmarks[0]) || null;
+        lastShapes = (f.faceBlendshapes && f.faceBlendshapes[0]) || null;
+      }
+      bodyFrames += 1;
+      return { pose, face: lastFace, shapes: lastShapes, ms: { pose: Math.round(t1 - t0), face: Math.round(clock() - t1) } };
+    };
+    /** Only what the hands thread needs, to keep the message between threads small. */
+    const bodyMessage = (b) => {
+      const face = b.face ? {} : null;
+      if (face) for (const i of FACE_IDX) if (b.face[i]) face[i] = { x: b.face[i].x, y: b.face[i].y, z: b.face[i].z };
+      const shapes = b.shapes && b.shapes.categories
+        ? { categories: b.shapes.categories.map((c) => ({ categoryName: c.categoryName, score: c.score })) } : null;
+      const pose = b.pose ? b.pose.map((p) => ({ x: p.x, y: p.y, z: p.z, visibility: p.visibility })) : null;
+      return { pose, face, shapes, ms: b.ms };
+    };
+
     return {
       delegate,
+      pipeline,
+      role,
       handTracker: !!hands,
       handDelegate: hands ? handDelegate : '',
-      /** Track one frame (camera element or ImageBitmap) → { vector[189], points[42], hands } */
-      detect(image, at) {
+      /** Track one frame (camera element or ImageBitmap) → { vector[189], points[42], hands, ms, stages }.
+       *  Role 'body' → { pose, face, shapes, ms }.  given: the body thread's latest answer (role 'hands'). */
+      detect(image, at, given) {
+        const t0 = clock();
         let ts = at || performance.now();
         if (ts <= lastTs) ts = lastTs + 1;
         lastTs = ts;
-        const res = landmarker.detectForVideo(image, ts);
-        let lh = res.leftHandLandmarks && res.leftHandLandmarks[0];
-        let rh = res.rightHandLandmarks && res.rightHandLandmarks[0];
-        const pose = res.poseLandmarks && res.poseLandmarks[0];
+        if (role === 'body') {
+          const b = bodyMessage(trackBody(image, ts));
+          b.total = Math.round(clock() - t0);
+          return b;
+        }
         frameNo += 1;
-        // Holistic put one hand in both slots: keep the side it was on, or the likelier one.
-        if (lh && rh && sameHand(lh, rh)) {
-          if (sideOf(lh, pose, null) === 'left') rh = null;
-          else lh = null;
-        } else if (inside(lh, rh)) lh = null;
-        else if (inside(rh, lh)) rh = null;
-        // Holistic looks for hands only where the body tracker puts the wrists, and with the arms
-        // out of view (sitting close, a phone held near) it puts them below the picture, missing a
-        // hand in plain sight.  So the hand tracker, with its own palm detector, is asked whenever
-        // a hand is missing: every frame while it supplies one or nothing is found, and every 3rd
-        // frame for a possible second hand.  After half a second with no hand, every 2nd frame.
-        const count = (lh ? 1 : 0) + (rh ? 1 : 0);
+        let lh = null;
+        let rh = null;
+        let pose = null;
+        let face = null;
+        let shapes = null;
         let ask = false;
-        if (hands && count < 2) {
-          if (relied) ask = true;
-          else if (count === 0) ask = quiet < 15 || frameNo % 2 === 0;
-          else ask = frameNo % 3 === 0;
+        const stages = {};
+        if (landmarker) {
+          const res = landmarker.detectForVideo(image, ts);
+          stages.holistic = Math.round(clock() - t0);
+          lh = (res.leftHandLandmarks && res.leftHandLandmarks[0]) || null;
+          rh = (res.rightHandLandmarks && res.rightHandLandmarks[0]) || null;
+          pose = (res.poseLandmarks && res.poseLandmarks[0]) || null;
+          face = (res.faceLandmarks && res.faceLandmarks[0]) || null;
+          shapes = (res.faceBlendshapes && res.faceBlendshapes[0]) || null;
+          // Holistic put one hand in both slots: keep the side it was on, or the likelier one.
+          if (lh && rh && sameHand(lh, rh)) {
+            if (sideOf(lh, pose, null) === 'left') rh = null;
+            else lh = null;
+          } else if (inside(lh, rh)) lh = null;
+          else if (inside(rh, lh)) rh = null;
+          // Holistic looks for hands only where the body tracker puts the wrists, and with the
+          // arms out of view (sitting close, a phone held near) it puts them below the picture,
+          // missing a hand in plain sight.  So the hand tracker, with its own palm detector, is
+          // asked whenever a hand is missing: every frame while it supplies one or nothing is
+          // found, and every 3rd frame for a possible second hand.  After half a second with no
+          // hand, every 2nd frame.
+          const count = (lh ? 1 : 0) + (rh ? 1 : 0);
+          if (hands && count < 2) {
+            if (relied) ask = true;
+            else if (count === 0) ask = quiet < 15 || frameNo % 2 === 0;
+            else ask = frameNo % 3 === 0;
+          }
+        } else {
+          const b = body ? trackBody(image, ts) : given;
+          if (b) {
+            pose = b.pose || null;
+            face = b.face || null;
+            shapes = b.shapes || null;
+            if (b.ms) Object.assign(stages, b.ms);
+          }
+          ask = true; // the hand tracker is the only one finding hands
         }
         relied = false;
         if (ask) {
+          let found = null;
+          const th = clock();
           try {
+            found = hands.detectForVideo(image, ts);
+            stages.hands = Math.round(clock() - th);
+          } catch (err) {
+            if (!landmarker) throw err; // split: a hand tracker that fails is a failed frame
+            /* Holistic: keep what it found */
+          }
+          if (found) {
             let added;
-            [lh, rh, added] = fillHands(lh, rh, pose, hands.detectForVideo(image, ts));
+            [lh, rh, added] = fillHands(lh, rh, pose, found);
             relied = added > 0;
-          } catch (_) { /* keep what Holistic found */ }
+          }
         }
         const nowL = lh;
         lh = hold(0, lh, rh);
         rh = hold(1, rh, nowL);
         quiet = lh || rh ? 0 : quiet + 1;
-        const face = res.faceLandmarks && res.faceLandmarks[0];
         const vector = [];
         for (let i = 0; i < 21; i += 1) push(vector, lh && lh[i]);
         for (let i = 0; i < 21; i += 1) push(vector, rh && rh[i]);
@@ -251,7 +382,6 @@
         const points = [];
         for (let i = 0; i < 42; i += 1) points.push({ x: vector[i * 3], y: vector[i * 3 + 1] });
         let expr = null;
-        const shapes = res.faceBlendshapes && res.faceBlendshapes[0];
         if (face && shapes && shapes.categories) {
           const byName = {};
           for (const c of shapes.categories) byName[c.categoryName] = c.score;
@@ -263,7 +393,7 @@
         const lowWrist = (p) => !!p && p.y > 0.97 && (p.visibility === undefined || p.visibility > 0.3);
         const lowHand = (h) => !!h && h.some((q) => q.y > 0.97);
         const low = lowHand(lh) || lowHand(rh) || (!lh && !rh && !!pose && (lowWrist(pose[15]) || lowWrist(pose[16])));
-        return { vector, points, hands: !!(lh || rh), low, face: expr, ts };
+        return { vector, points, hands: !!(lh || rh), low, face: expr, ts, ms: Math.round(clock() - t0), stages };
       },
     };
   };

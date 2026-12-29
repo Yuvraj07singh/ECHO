@@ -9,7 +9,7 @@ This page describes the system as it runs today.
 Browser                                   Server (FastAPI)
 ───────                                   ────────────────
 webcam
-  └─ MediaPipe Holistic (WebAssembly)
+  └─ MediaPipe (WebAssembly, Web Workers)
        189 numbers per frame:             /ws/translate  (one session per visitor)
        2 hands × 21 points × 3              ├─ hand-shape model ─────┐
        11 upper-body points × 3             ├─ sign model ───────────┤
@@ -18,6 +18,23 @@ webcam
                                                                                                      │
   ◄────────────────────────── words, sentences, translations, audio ─────────────────────────────────┘
 ```
+
+Tracking runs in background threads (`web/js/track-worker.js`, `web/js/tracker-build.js`), so the
+page itself never waits for it:
+
+- **Computers:** one thread runs MediaPipe Holistic (body, face and hands in one model, GPU when
+  available), plus the hand landmarker for any hand Holistic misses.
+- **Phones and tablets:** two threads side by side. One runs the hand landmarker on every frame
+  (on the CPU on Android, where the GPU mode misses hands). The other runs the light pose landmarker
+  and the face landmarker (face every other frame) on the GPU and hands its latest answer to the
+  hands thread. Holistic ran four models a frame and tracked at 5-10 frames a second on a phone; on
+  the same frames on one CPU the split runs 12 times as many frames (2 → 24 per second). The light
+  pose model is the one inside Holistic (shoulders agree to 1-2% of shoulder width) and the face
+  points and expression scores match to within 2% of the eye distance and 0.02, so the
+  recognition models see the same numbers.
+- `?track=split|holistic`, `?par=0` (one thread) and `?gpu=0` (CPU only) on a camera page override
+  the choice for testing; the Translate speed chip shows frames tracked a second and milliseconds
+  per frame, and its tooltip where the time went.
 
 Video never leaves the browser. On the public server, server-side tracking is switched off
 (`ECHO_MAX_SERVER_TRACKING=0`). On a private server, a browser that can't run MediaPipe can send small

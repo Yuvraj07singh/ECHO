@@ -5,7 +5,7 @@ harden a public deployment.
 
 ## How Echo serves users
 
-Hand tracking runs in each visitor's browser (MediaPipe Holistic, WebAssembly). The browser sends
+Hand tracking runs in each visitor's browser (MediaPipe, WebAssembly). The browser sends
 about 190 numbers per frame over a WebSocket, and recognising them costs about 5 ms of server CPU, so
 one process serves many conversations. Each WebSocket gets its own isolated session, with its own
 buffers, settings and personal signs.

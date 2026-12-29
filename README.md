@@ -62,7 +62,7 @@ with an ordinary webcam is lower, especially for continuous signing. See the
 
 ```mermaid
 flowchart LR
-    CAM[Camera] --> MP[MediaPipe Holistic<br/>in the browser]
+    CAM[Camera] --> MP[MediaPipe tracking<br/>in the browser]
     MP -- "landmarks only" --> WS[FastAPI<br/>WebSocket]
     WS --> SG[Sign model]
     WS --> CR[Continuous reader<br/>CTC]
@@ -73,8 +73,10 @@ flowchart LR
     OUT --> UI[Browser]
 ```
 
-1. **Tracking.** MediaPipe Holistic runs in a Web Worker using WebAssembly and extracts 189
-   landmark coordinates per frame from the hands, upper body and face.
+1. **Tracking.** MediaPipe runs in Web Workers using WebAssembly and extracts 189 landmark
+   coordinates per frame from the hands, upper body and face: Holistic on computers; on phones,
+   separate hand, pose and face landmarkers in two threads side by side, which tracks several
+   times as many frames a second.
 2. **Recognition.** Convolution and Transformer networks, trained in PyTorch and served with ONNX
    Runtime, classify isolated signs, read continuous signing with CTC decoding, and read
    fingerspelling with a character language model. Each model also produces a 256-dimensional
