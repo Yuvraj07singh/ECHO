@@ -21,9 +21,28 @@ All notable changes to Echo are documented in this file. The format follows
 - The public demo keeps itself awake: on Render the server requests its own health page every 10
   minutes, so visitors no longer wait half a minute for a stopped service to start. The scheduled
   GitHub workflow, which GitHub ran only every few hours, is now the backup.
+- Tracking speed on Translate: the chip over the camera shows frames tracked a second and
+  milliseconds per frame on this device (its tooltip, where the time went), instead of the server's
+  count of frames it was sent.
 
 ### Changed
 
+- Phones track several times faster. Holistic ran four models on every frame (body, face, two
+  hands) and the hand tracker as well; a phone managed 5-10 frames a second, so signs reached the
+  reader as a few jerky snapshots and the drawn hand trailed the real one. Phones now run the hand
+  tracker in one background thread and the light body and face trackers in another, side by side,
+  with the face read every other frame. On one CPU the same frames go from 2 to 24 a second. The
+  body model is the one inside Holistic and the face points match it, so the recognition models
+  see the same numbers. Computers keep Holistic.
+- Talk on a phone is one screen that fits: the camera as tall as the conversation can spare, one
+  row of tools (icon over a one-word label, never cut off or scrolling sideways), and the
+  conversation filling the rest with the reply box always above the navigation bar. It had been
+  pushed behind the navigation bar on some phones.
+- Translate on a phone: the tools are the same single row, and the "Speak aloud" switch no longer
+  overlaps the buttons. Over the camera, only live, hands and speed; which tracker runs shows only
+  while it loads or if it fails.
+- A portrait camera in a wider box keeps more of the bottom of the picture, where the hands sign;
+  the hand overlay follows the crop.
 - English is no longer shown as a translation. When the translation service doesn't answer, the
   translator marks the English as "not translated yet", Talk says so under the sentence, and the
   English is spoken with an English voice.

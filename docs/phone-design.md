@@ -32,13 +32,25 @@ The phone breakpoint is the same in CSS and JavaScript (`max-width: 760px`).
 |---|---|---|
 | Navigation | Links in the top bar | Bottom bar with icons (Talk, Translate, Signs, More); "More" opens a sheet |
 | Top bar | Logo, links, sign language, connection status | One 56px row: logo, page title, sign language, a connection dot, page actions |
-| Talk | Camera and conversation side by side | One screen, no page scroll: camera on top, conversation below, reply box above the navigation bar; speech options in a sheet |
-| Translate | Camera with a side panel of results | Camera first, then the running transcript, then result cards; target language inside the translation card |
+| Talk | Camera and conversation side by side | One screen, no page scroll: camera on top (as tall as the conversation can spare), one row of tools, conversation below with the reply box always just above the navigation bar; speech options in a sheet |
+| Translate | Camera with a side panel of results | Camera first, then one row of tools, the running transcript, then result cards; target language inside the translation card |
 | Sign dictionary | Grid of signs beside a sticky player | Two-column list with sticky search; the player opens as a sheet; signs load in pages |
 | Status | Three figures per row | Two figures per row |
 | Dialogs | Centred | Bottom sheets with a drag handle |
 | Landing page | Editorial layout, large type | Menu button and full-screen menu; headlines at about half size; numbers as compact rows and a 2 × 2 grid; steps and features as swipeable cards; language cards side by side |
 | About | Long page with links in the top bar | Section bar under the top bar that follows the reader |
+
+## Camera screens
+
+- **Tools** are one row of equal buttons, an icon over a one-word label ("Stop", "Flip", "Check",
+  "Spell", "Phrases", "Teach"); the full name stays for screen readers. The row never scrolls
+  sideways and never runs past the screen.
+- **Over the camera** only what the signer needs: live, hands, and on Translate the tracking speed.
+  Which tracker runs is shown only while it loads or if it fails.
+- **The picture** of a portrait camera in a box wider than it keeps more of the bottom, where the
+  hands sign (`object-position: 50% 62%`); the hand overlay follows the same crop.
+- **Speed.** Tracking runs in two background threads on phones (see
+  [architecture](architecture.md)), so the drawn hand keeps up with the real one.
 
 ## Type scale
 

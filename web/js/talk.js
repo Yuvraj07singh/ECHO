@@ -91,6 +91,7 @@
       trackChip.textContent = text;
       trackChip.classList.toggle('hidden', !text);
       trackChip.classList.toggle('warn', mode === 'failed');
+      trackChip.classList.toggle('loading', mode === 'loading'); // phones show only these two states
       trackChip.title = title;
     },
     onHands: (has, low) => {
