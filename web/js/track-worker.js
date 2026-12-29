@@ -13,7 +13,7 @@ self.onmessage = async (event) => {
   if (m.type === 'init') {
     try {
       tracker = await self.EchoBuildTracker(m.cfg);
-      self.postMessage({ type: 'ready', delegate: tracker.delegate, handTracker: tracker.handTracker, handDelegate: tracker.handDelegate });
+      self.postMessage({ type: 'ready', delegate: tracker.delegate, pipeline: tracker.pipeline, role: tracker.role, handTracker: tracker.handTracker, handDelegate: tracker.handDelegate });
     } catch (err) {
       self.postMessage({ type: 'error', message: String((err && err.message) || err) });
     }
@@ -22,9 +22,9 @@ self.onmessage = async (event) => {
   if (m.type === 'frame') {
     try {
       if (!tracker) throw new Error('tracker not ready');
-      self.postMessage({ type: 'result', r: tracker.detect(m.bitmap, m.ts) });
+      self.postMessage({ type: 'result', id: m.id, r: tracker.detect(m.bitmap, m.ts, m.body || null) });
     } catch (err) {
-      self.postMessage({ type: 'frame-error', message: String((err && err.message) || err) });
+      self.postMessage({ type: 'frame-error', id: m.id, message: String((err && err.message) || err) });
     } finally {
       if (m.bitmap && m.bitmap.close) m.bitmap.close();
     }

@@ -2101,3 +2101,202 @@
     line-height: 1.6;
   }
 }
+
+/* ==========================================================================
+   Camera screens on a phone held upright (Talk, Translate)
+
+   - Talk is one screen that never scrolls: the camera, one row of tools, and
+     the conversation filling the rest, its reply box always just above the
+     navigation bar.  The camera gets what the conversation can spare.
+   - Tools are one row of equal buttons, an icon over a one-word label, never
+     wider than the screen (no sideways scrolling, nothing cut off).
+   - Over the camera, only what the signer needs: live, hands, speed.  Which
+     tracker runs is shown only while it loads or if it fails.
+   ========================================================================== */
+.btn-short {
+  display: none;
+}
+
+@media (max-width: 760px) and (orientation: portrait) {
+  /* ---- Tool rows ---- */
+  .talk .dock-tools,
+  .app-main .dock {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .app-main .dock .group,
+  .app-main .dock .dock-tools {
+    display: contents;
+  }
+
+  .talk .dock-tools .btn,
+  .app-main .dock .btn,
+  .app-main .dock .switch {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 0;
+    height: 58px;
+    min-height: 58px;
+    padding: 0 2px;
+    border-radius: 16px;
+    background: var(--night-2);
+    color: var(--snow-2);
+    font-size: 12px;
+    font-weight: 560;
+    line-height: 1;
+    letter-spacing: 0;
+    white-space: nowrap;
+  }
+
+  .talk .dock-tools .btn.hidden,
+  .app-main .dock .btn.hidden {
+    display: none;
+  }
+
+  .talk .dock-tools .btn svg,
+  .app-main .dock .btn svg {
+    width: 21px;
+    height: 21px;
+  }
+
+  .app-main .dock .switch input {
+    transform: scale(0.85);
+  }
+
+  .talk .dock-tools .spell-btn.on,
+  .app-main .dock .spell-btn.on {
+    background: var(--signal-deep);
+    color: #fff;
+  }
+
+  /* The long label stays for screen readers; the screen shows the short one. */
+  .talk .dock-tools .btn-label,
+  .app-main .dock .btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .talk .dock-tools .btn-short,
+  .app-main .dock .btn-short {
+    display: block;
+    overflow: hidden;
+    max-width: 100%;
+    text-overflow: ellipsis;
+  }
+
+  /* ---- Over the camera ---- */
+  .stage-chips {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+  }
+
+  .stage-chips .group {
+    gap: 6px;
+  }
+
+  .stage-chips .chip {
+    height: 26px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  #talk-tracking-chip:not(.warn):not(.loading),
+  #tracking-badge:not(.warn):not(.loading),
+  #mode-badge {
+    display: none;
+  }
+
+  /* A portrait camera in a box wider than it: keep more of the bottom, where the hands sign. */
+  .talk .stage video,
+  .app-main .stage video {
+    object-position: 50% 62%;
+  }
+
+  /* ---- Talk ---- */
+  body.talk {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .talk-main {
+    overflow: hidden;
+    gap: 8px;
+    padding: 8px var(--gutter);
+  }
+
+  /* The screen ends at the navigation bar: nothing hides behind it. */
+  .shell .talk-main {
+    padding-bottom: 8px;
+    margin-bottom: calc(var(--tabbar-h) + var(--safe-b));
+  }
+
+  .talk-signer {
+    gap: 8px;
+  }
+
+  .stage.talk-stage {
+    /* Height left between the top bar and the navigation bar. */
+    --main-h: calc(100dvh - var(--appbar-h) - var(--safe-t) - var(--tabbar-h) - var(--safe-b));
+    height: clamp(190px, calc(var(--main-h) - 330px), calc((100vw - 2 * var(--gutter)) * 4 / 3));
+  }
+
+  .convo {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .convo-head {
+    padding: 4px 4px 4px 8px;
+  }
+
+  .convo-tools .select select {
+    height: 38px;
+  }
+
+  .convo-tools .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .thread-wrap {
+    flex: 1 1 0;
+    min-height: 0;
+    padding: 10px 12px;
+  }
+
+  .thread-empty {
+    gap: 10px;
+  }
+
+  .thread-empty .fine {
+    display: none;
+  }
+
+  .reply {
+    flex: none;
+    padding: 6px;
+  }
+}
+
+/* Short screens (a browser's bars showing, small phones): the empty conversation's
+   how-to shrinks to make room. */
+@media (max-width: 760px) and (orientation: portrait) and (max-height: 720px) {
+  .thread-empty .how-row > div > span {
+    display: none;
+  }
+}

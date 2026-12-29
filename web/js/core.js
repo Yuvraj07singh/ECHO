@@ -126,6 +126,8 @@
       button.classList.toggle('on', on);
       // A button with an icon keeps it: only its label changes.
       (button.querySelector('.btn-label') || button).textContent = on ? 'Spelling… tap to stop' : 'Spell A–Z';
+      const short = button.querySelector('.btn-short'); // phones' toolbar label
+      if (short) short.textContent = on ? 'Done' : 'Spell';
     };
     button.addEventListener('click', () => {
       set(!on);
@@ -322,20 +324,22 @@
     ctx.clearRect(0, 0, cw, ch);
     if (!landmarks || !landmarks.length) return;
 
-    // Match the video box (object-fit: contain or cover).
+    // Match the video box (object-fit: contain or cover, and where object-position puts it).
     let dx = 0;
     let dy = 0;
     let dw = cw;
     let dh = ch;
     if (video && video.videoWidth && video.videoHeight) {
       const ar = video.videoWidth / video.videoHeight;
-      const cover = getComputedStyle(video).objectFit === 'cover';
+      const style = getComputedStyle(video);
+      const cover = style.objectFit === 'cover';
+      const at = (style.objectPosition || '').split(' ').map((v) => (/%$/.test(v) ? parseFloat(v) / 100 : 0.5));
       if ((ar > cw / ch) !== cover) {
         dh = cw / ar;
-        dy = (ch - dh) / 2;
+        dy = (ch - dh) * (at[1] ?? 0.5);
       } else {
         dw = ch * ar;
-        dx = (cw - dw) / 2;
+        dx = (cw - dw) * (at[0] ?? 0.5);
       }
     }
     // The front camera is shown mirrored, like a mirror; the back camera as it is.
@@ -409,7 +413,7 @@
   let trackerPromise = null;
   let cpuTrackerPromise = null;
   // Bump when tracker-build.js or track-worker.js change (browsers cache them).
-  const TRACKER_V = '3';
+  const TRACKER_V = '4';
   let builderPromise = null;
   // ?hands=cpu|gpu on a camera page picks the hand tracker's processor (to compare on one phone).
   const HAND_DELEGATE = (() => {
@@ -418,6 +422,17 @@
       return v === 'CPU' || v === 'GPU' ? v : undefined;
     } catch (_) { return undefined; }
   })();
+  // ?track=split|holistic picks the tracking pipeline (default: split on phones and tablets,
+  // Holistic on computers; see tracker-build.js).  Must match EchoTrackPipeline there.
+  const TRACK_PIPELINE = (() => {
+    let want = '';
+    try { want = (new URLSearchParams(location.search).get('track') || '').toLowerCase(); } catch (_) {}
+    if (want === 'split' || want === 'holistic') return want;
+    return /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent || '') ? 'split' : 'holistic';
+  })();
+  const trackerCfg = (forceCPU) => ({
+    MP_BASE, MP_VER, forceCPU, handDelegate: HAND_DELEGATE, pipeline: TRACK_PIPELINE, POSE_IDX, FACE_IDX, FACE_CHANNELS,
+  });
 
   function loadTrackerBuilder() {
     if (self.EchoBuildTracker) return Promise.resolve();
@@ -440,14 +455,18 @@
   // scrolling or taps.  One frame at a time: detectAsync(video) resolves with the result.
   let workerPromise = null;
   let cpuWorkerPromise = null;
-  function loadWorkerTracker(forceCPU = false) {
-    if (forceCPU && cpuWorkerPromise) return cpuWorkerPromise;
-    if (!forceCPU && workerPromise) return workerPromise;
-    const promise = new Promise((resolve, reject) => {
-      if (typeof Worker !== 'function' || typeof createImageBitmap !== 'function' || typeof OffscreenCanvas !== 'function') {
-        reject(new Error('background tracking unavailable'));
-        return;
-      }
+  // ?par=0 keeps a phone's split tracking in one thread; ?gpu=0 tracks on the main processor only
+  // (to compare on one phone).
+  const PARALLEL = (() => {
+    try { return new URLSearchParams(location.search).get('par') !== '0'; } catch (_) { return true; }
+  })();
+  const FORCE_CPU = (() => {
+    try { return new URLSearchParams(location.search).get('gpu') === '0'; } catch (_) { return false; }
+  })();
+
+  /** Start one tracking thread → { info, run(frameMsg, transfer) → Promise<result>, terminate() }. */
+  function startTrackWorker(cfg) {
+    return new Promise((resolve, reject) => {
       let worker;
       try {
         worker = new Worker(`/static/js/track-worker.js?v=${TRACKER_V}`);
@@ -455,15 +474,17 @@
         reject(err);
         return;
       }
-      let pending = null;
+      let pending = null; // { id, resolve, reject }
+      let nextId = 0;
       let ready = false;
       const fail = (message) => {
         if (pending) {
-          pending.reject(new Error(message));
+          const p = pending;
           pending = null;
+          p.reject(new Error(message));
         }
       };
-      // The models are ~35 MB: allow a slow phone connection time to fetch them.
+      // The models are ~25 MB: allow a slow phone connection time to fetch them.
       const timer = setTimeout(() => {
         worker.terminate();
         reject(new Error('background tracking took too long to start'));
@@ -474,17 +495,14 @@
           ready = true;
           clearTimeout(timer);
           resolve({
-            delegate: m.delegate,
-            handTracker: m.handTracker,
-            handDelegate: m.handDelegate,
-            inWorker: true,
-            async detectAsync(video) {
-              const ts = performance.now();
-              const bitmap = await createImageBitmap(video);
+            info: m,
+            run(msg, transfer) {
               return new Promise((res, rej) => {
-                const mine = { resolve: res, reject: rej };
+                fail('superseded');
+                nextId += 1;
+                const mine = { id: nextId, resolve: res, reject: rej };
                 pending = mine;
-                worker.postMessage({ type: 'frame', bitmap, ts }, [bitmap]);
+                worker.postMessage({ ...msg, id: mine.id }, transfer || []);
                 // Never wait forever on one frame (a stuck worker would stop tracking for good).
                 setTimeout(() => {
                   if (pending === mine) fail('tracking frame timed out');
@@ -494,20 +512,21 @@
             terminate() {
               fail('stopped');
               worker.terminate();
-              if (forceCPU) cpuWorkerPromise = null;
-              else workerPromise = null;
             },
           });
         } else if (m.type === 'error') {
           clearTimeout(timer);
           worker.terminate();
           reject(new Error(m.message));
-        } else if (m.type === 'result' && pending) {
-          const p = pending;
-          pending = null;
-          p.resolve(m.r);
+        } else if (m.type === 'result') {
+          // A late answer to a frame that already timed out is dropped, not given to the next one.
+          if (pending && (m.id === undefined || m.id === pending.id)) {
+            const p = pending;
+            pending = null;
+            p.resolve(m.r);
+          }
         } else if (m.type === 'frame-error') {
-          fail(m.message);
+          if (pending && (m.id === undefined || m.id === pending.id)) fail(m.message);
         }
       };
       worker.onerror = (e) => {
@@ -520,15 +539,123 @@
           reject(new Error(message));
         }
       };
-      worker.postMessage({ type: 'init', cfg: { MP_BASE, MP_VER, forceCPU, handDelegate: HAND_DELEGATE, POSE_IDX, FACE_IDX, FACE_CHANNELS } });
+      worker.postMessage({ type: 'init', cfg });
     });
-    promise.catch(() => {
+  }
+
+  function loadWorkerTracker(forceCPU = false) {
+    if (forceCPU && cpuWorkerPromise) return cpuWorkerPromise;
+    if (!forceCPU && workerPromise) return workerPromise;
+    const forget = () => {
       if (forceCPU) cpuWorkerPromise = null;
       else workerPromise = null;
-    });
+    };
+    const promise = (async () => {
+      if (typeof Worker !== 'function' || typeof createImageBitmap !== 'function' || typeof OffscreenCanvas !== 'function') {
+        throw new Error('background tracking unavailable');
+      }
+      const cfg = trackerCfg(forceCPU);
+      if (TRACK_PIPELINE === 'split' && PARALLEL) {
+        // Hands in one thread, body and face in another, side by side: the hands, which the
+        // reader needs most, are tracked as often as the hand tracker alone allows.
+        const [h, b] = await Promise.allSettled([
+          startTrackWorker({ ...cfg, role: 'hands' }),
+          startTrackWorker({ ...cfg, role: 'body' }),
+        ]);
+        if (h.status === 'fulfilled' && b.status === 'fulfilled') return pairedTracker(h.value, b.value, cfg, forget);
+        if (h.status === 'fulfilled') h.value.terminate();
+        if (b.status === 'fulfilled') b.value.terminate();
+        console.warn('Two tracking threads didn’t start; using one.', (h.reason || b.reason || {}).message);
+      }
+      const w = await startTrackWorker(cfg);
+      return {
+        delegate: w.info.delegate,
+        pipeline: w.info.pipeline,
+        handTracker: w.info.handTracker,
+        handDelegate: w.info.handDelegate,
+        inWorker: true,
+        async detectAsync(video) {
+          const ts = performance.now();
+          const bitmap = await createImageBitmap(video);
+          return w.run({ type: 'frame', bitmap, ts }, [bitmap]);
+        },
+        terminate() {
+          w.terminate();
+          forget();
+        },
+      };
+    })();
+    promise.catch(forget);
     if (forceCPU) cpuWorkerPromise = promise;
     else workerPromise = promise;
     return promise;
+  }
+
+  /** Split tracking on two threads: every frame goes to the hands thread with the body thread's
+   *  latest answer; the body thread takes a new frame whenever it is free. */
+  function pairedTracker(handsW, bodyW, cfg, forget) {
+    let latest = null;
+    let busy = false;
+    let errors = 0;
+    let off = false;
+    let cpuTried = cfg.forceCPU;
+    const bodyFailed = () => {
+      errors += 1;
+      if (errors <= 8) return;
+      // The body thread keeps failing: its graphics chip, most likely.  Once on the main
+      // processor; after that, hands only (a reader can still go by the hands).
+      errors = 0;
+      bodyW.terminate();
+      latest = null;
+      if (cpuTried) {
+        off = true;
+        console.warn('Body and face tracking stopped; tracking hands only.');
+        return;
+      }
+      cpuTried = true;
+      busy = true;
+      startTrackWorker({ ...cfg, forceCPU: true, role: 'body' }).then(
+        (w) => { bodyW = w; busy = false; },
+        () => { off = true; busy = false; },
+      );
+    };
+    return {
+      delegate: bodyW.info.delegate,
+      pipeline: 'split',
+      parallel: true,
+      handTracker: true,
+      handDelegate: handsW.info.handDelegate,
+      inWorker: true,
+      async detectAsync(video) {
+        const ts = performance.now();
+        if (!busy && !off) {
+          busy = true;
+          const w = bodyW;
+          createImageBitmap(video)
+            .then((bitmap) => w.run({ type: 'frame', bitmap, ts }, [bitmap]))
+            .then((b) => {
+              if (w !== bodyW) return;
+              busy = false;
+              errors = 0;
+              b.at = ts;
+              latest = b;
+            }, () => {
+              if (w !== bodyW) return;
+              busy = false;
+              bodyFailed();
+            });
+        }
+        const bitmap = await createImageBitmap(video);
+        // A body answer more than a second old (a stalled thread) is no answer.
+        const body = latest && ts - latest.at < 1000 ? latest : null;
+        return handsW.run({ type: 'frame', bitmap, ts, body }, [bitmap]);
+      },
+      terminate() {
+        handsW.terminate();
+        bodyW.terminate();
+        forget();
+      },
+    };
   }
 
   /** Background tracking where the browser supports it, otherwise on the page. */
@@ -552,10 +679,10 @@
   function prefetchTracker() {
     if (prefetched || trackerPromise || typeof fetch !== 'function') return;
     prefetched = true;
-    const files = [
-      'vision_wasm_internal.wasm', 'holistic_landmarker.task', 'hand_landmarker.task',
-      'vision_wasm_internal.js', 'vision_bundle.mjs',
-    ];
+    const models = TRACK_PIPELINE === 'split'
+      ? ['hand_landmarker.task', 'pose_landmarker_lite.task', 'face_landmarker.task']
+      : ['holistic_landmarker.task', 'hand_landmarker.task'];
+    const files = ['vision_wasm_internal.wasm', ...models, 'vision_wasm_internal.js', 'vision_bundle.mjs'];
     const go = () => files.forEach((f) => {
       fetch(`${MP_BASE}/${f}?v=${MP_VER}`, { priority: 'low' }).then((r) => r.arrayBuffer()).catch(() => {});
     });
@@ -570,7 +697,7 @@
     if (!forceCPU && trackerPromise) return trackerPromise;
     const promise = (async () => {
       await loadTrackerBuilder();
-      return self.EchoBuildTracker({ MP_BASE, MP_VER, forceCPU, handDelegate: HAND_DELEGATE, POSE_IDX, FACE_IDX, FACE_CHANNELS });
+      return self.EchoBuildTracker(trackerCfg(forceCPU));
     })();
     // A failed start may succeed later (e.g. after a reload of the models): don't keep the failure.
     promise.catch(() => {
@@ -580,6 +707,14 @@
     if (forceCPU) cpuTrackerPromise = promise;
     else trackerPromise = promise;
     return promise;
+  }
+
+  /** " (body 12 · face 8 · hands 60 ms)": where a tracked frame's time went, for tooltips. */
+  function stagesText(stages) {
+    if (!stages) return '';
+    const names = { holistic: 'body, face and hands', pose: 'body', face: 'face', hands: 'hands' };
+    const parts = Object.keys(names).filter((k) => typeof stages[k] === 'number').map((k) => `${names[k]} ${stages[k]}`);
+    return parts.length ? ` (${parts.join(' · ')} ms)` : '';
   }
 
   /** Words for the tracking badge: which mode, and on phones which chip does the work. */
@@ -857,7 +992,15 @@
       }
     }
 
+    // Tracking speed (frames tracked a second, time per frame), averaged over about a second.
+    const speed = { fps: 0, ms: 0, shown: 0 };
     function handleTracked(r, now) {
+      if (lastTrackedAt && now > lastTrackedAt) speed.fps += (1000 / (now - lastTrackedAt) - speed.fps) * 0.15;
+      if (typeof r.ms === 'number') speed.ms += (r.ms - speed.ms) * 0.15;
+      if (o.onSpeed && now - speed.shown > 1000) {
+        speed.shown = now;
+        o.onSpeed({ fps: speed.fps, ms: speed.ms, stages: r.stages || null });
+      }
       lastTrackedAt = now;
       drawIfEnabled(r.points);
       // Smoothed over about a second, so the warning doesn't flicker.
@@ -921,7 +1064,7 @@
       if (tracker || mode === 'server' || mode === 'failed') return;
       setMode('loading');
       try {
-        tracker = await loadBestTracker();
+        tracker = await loadBestTracker(FORCE_CPU);
         console.info(`Echo tracking: ${tracker.inWorker ? 'background' : 'page'}, ${tracker.delegate}, hand tracker ${tracker.handTracker ? `on (${tracker.handDelegate || '?'})` : 'off'}`);
         setMode('device');
       } catch (err) {
@@ -1192,6 +1335,7 @@
     loadTracker,
     prefetchTracker,
     trackingLabel,
+    stagesText,
     loadPersonal,
     rememberTaught,
     isPersonal,
