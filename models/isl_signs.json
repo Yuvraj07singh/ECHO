@@ -322,9 +322,11 @@
   "use_face": true,
   "seq_len": 32,
   "feature_dim": 422,
-  "test_top1": 0.9851,
-  "test_top5": 0.9956,
-  "test_top1_new_person_camera": 0.9813,
+  "test_top1": 0.9846,
+  "test_top5": 0.995,
+  "test_top1_new_person_camera": 0.9807,
+  "test_top1_phone": 0.9791,
+  "phone_training": 0.5,
   "pretrained_from": "asl_signs",
   "augmentation": 1.0,
   "test_clips": 1818,
@@ -332,24 +334,24 @@
   "by_threshold": {
     "0.3": {
       "precision": 0.9851,
-      "coverage": 0.9989
+      "coverage": 0.9972
     },
     "0.5": {
-      "precision": 0.9878,
-      "coverage": 0.9895
+      "precision": 0.9867,
+      "coverage": 0.9906
     },
     "0.7": {
-      "precision": 0.9898,
-      "coverage": 0.973
+      "precision": 0.9899,
+      "coverage": 0.9796
     },
     "0.8": {
-      "precision": 0.9913,
-      "coverage": 0.9455
+      "precision": 0.9919,
+      "coverage": 0.9543
     }
   },
   "per_class_accuracy": {
     "actor": 1.0,
-    "adult": 1.0,
+    "adult": 0.75,
     "afternoon": 1.0,
     "alive": 1.0,
     "alright": 1.0,
@@ -394,13 +396,13 @@
     "cell_phone": 1.0,
     "chair": 1.0,
     "cheap": 1.0,
-    "child": 0.875,
+    "child": 1.0,
     "chilli": 1.0,
     "city": 1.0,
     "clean": 1.0,
     "clock": 1.0,
     "close": 1.0,
-    "clothing": 1.0,
+    "clothing": 0.75,
     "cold": 1.0,
     "colour": 1.0,
     "come": 1.0,
@@ -414,7 +416,7 @@
     "cry": 1.0,
     "cucumber": 1.0,
     "curved": 1.0,
-    "daughter": 0.875,
+    "daughter": 1.0,
     "dead": 1.0,
     "deaf": 1.0,
     "death": 1.0,
@@ -425,7 +427,7 @@
     "dog": 1.0,
     "door": 1.0,
     "dream": 1.0,
-    "dress": 0.5,
+    "dress": 0.75,
     "drink": 1.0,
     "dry": 1.0,
     "election": 1.0,
@@ -448,7 +450,7 @@
     "fish": 1.0,
     "flat": 1.0,
     "friday": 1.0,
-    "friend": 0.875,
+    "friend": 1.0,
     "gift": 1.0,
     "giraffe": 1.0,
     "girl": 1.0,
@@ -481,7 +483,7 @@
     "how_are_you": 1.0,
     "hug": 1.0,
     "husband": 0.875,
-    "i": 0.75,
+    "i": 1.0,
     "india": 1.0,
     "injury": 1.0,
     "interview": 1.0,
@@ -508,7 +510,7 @@
     "loud": 1.0,
     "low": 1.0,
     "male": 0.5,
-    "man": 1.0,
+    "man": 0.917,
     "manager": 1.0,
     "market": 1.0,
     "marriage": 1.0,
@@ -588,7 +590,7 @@
     "skirt": 1.0,
     "slow": 1.0,
     "small_little": 1.0,
-    "soap": 1.0,
+    "soap": 0.833,
     "soft": 1.0,
     "soldier": 1.0,
     "son": 1.0,
@@ -644,7 +646,7 @@
     "week": 1.0,
     "wet": 1.0,
     "what_is_your_name": 1.0,
-    "white": 1.0,
+    "white": 0.875,
     "wide": 1.0,
     "wife": 0.909,
     "window": 1.0,
@@ -655,10 +657,10 @@
     "year": 1.0,
     "yellow": 1.0,
     "yesterday": 1.0,
-    "you": 1.0,
+    "you": 0.875,
     "you_plural": 1.0,
     "young": 1.0
   },
-  "trained_at": "2026-12-09T17:13:24Z",
+  "trained_at": "2026-12-30T18:33:50Z",
   "non_commercial_reason": "started from the asl-big model (ASL Citizen, WLASL: non-commercial / research licences)"
 }

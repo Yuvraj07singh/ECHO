@@ -1043,6 +1043,21 @@
     const $ = (id) => document.getElementById(id);
     const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 
+    // The static build has no server: recognition runs in each visitor's browser, so this page shows
+    // this browser's figures and drops the server-only ones (sessions, connections, uptime).
+    const onDevice = !!window.ECHO_STATIC;
+    if (onDevice) {
+      const hero = document.querySelector('.status-hero p');
+      if (hero) hero.textContent = 'Echo runs on your device: tracking and recognition happen in this browser, and video never leaves it. These figures are from this browser.';
+      ['stat-sessions', 'stat-connections', 'stat-uptime'].forEach((id) => { const k = $(id)?.closest('.kpi'); if (k) k.hidden = true; });
+      const label = (id, text) => { const l = $(id)?.closest('.kpi')?.querySelector('.kpi-label'); if (l) l.textContent = text; };
+      label('stat-fps', 'Frames per second, last session');
+      label('stat-latency', 'Processing time per frame, this device');
+      label('stat-predictions', 'Signs recognised in this browser');
+      const rejected = $('sys-rejected')?.closest('.row');
+      if (rejected) rejected.hidden = true;
+    }
+
     function setValue(id, main, unit) {
       const node = $(id);
       node.replaceChildren(document.createTextNode(main));
@@ -1076,7 +1091,7 @@
         const r = ready.data;
 
         const pill = $('overall-status');
-        let state = ['live', 'All systems normal'];
+        let state = ['live', onDevice ? 'Running on this device' : 'All systems normal'];
         if (!ready.ok) state = ['', 'Unavailable'];
         else if (r.at_capacity) state = ['warn', 'At capacity'];
         pill.replaceChildren(el('span', `dot ${state[0]}`), el('span', '', state[1]));
@@ -1111,7 +1126,7 @@
         const fallback = r.checks?.landmark_extractor && r.checks.landmark_extractor !== 'none'
           ? `server fallback ${s.server_tracking_sessions ?? 0}/${s.max_server_tracking ?? '—'} in use`
           : 'no server fallback';
-        $('sys-extractor').textContent = `In each browser · ${fallback}`;
+        $('sys-extractor').textContent = onDevice ? 'In this browser (MediaPipe)' : `In each browser · ${fallback}`;
         $('sys-device').textContent = s.device || '—';
         $('sys-rejected').textContent = String(s.rejected_connections ?? 0);
 
