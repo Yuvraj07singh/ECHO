@@ -31,8 +31,16 @@
 
   /** Load <base>.json + <base>.bin (written by scripts/build_static.py). */
   async function loadArrays(base) {
-    const meta = await (await fetch(`${base}.json`)).json();
-    const buf = await (await fetch(`${base}.bin`)).arrayBuffer();
+    // The release (?v=) the worker was started with, so a kept copy is replaced by a new one.
+    const q = (root.location && root.location.search) || '';
+    const meta = await (await fetch(`${base}.json${q}`)).json();
+    let buf;
+    if (root.EchoAssets) {
+      const b = await root.EchoAssets.bytes(`${base}.bin${q}`, { label: 'hand shapes' });
+      buf = b.byteOffset === 0 && b.byteLength === b.buffer.byteLength ? b.buffer : b.slice().buffer;
+    } else {
+      buf = await (await fetch(`${base}.bin${q}`)).arrayBuffer();
+    }
     const arrays = {};
     for (const [name, a] of Object.entries(meta.arrays)) {
       arrays[name] = { data: new Float32Array(buf, a.offset, a.size), shape: a.shape };

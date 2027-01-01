@@ -8,6 +8,14 @@ All notable changes to Echo are documented in this file. The format follows
 
 ### Added
 
+- Smaller, kept downloads for the browser build. scripts/quantize_model.py stores model weights as
+  8-bit (one scale per block of 32, unpacked once when the model loads, so it runs as fast as
+  float32): the ASL sign model goes from 12.6 MB to 3.7 MB, and all five models together from 71 MB
+  to 21 MB, with the same accuracy on the held-out tests (see the model card). The build also
+  writes gzip copies of the big files (the two WebAssembly runtimes shrink from 15 MB to 4 MB each),
+  and web/js/asset-cache.js keeps the tracking and recognition files on the device: the static
+  host's one-time download links had made every visit fetch the ~35 MB of tracking files again.
+
 - Echo without a server. Recognition now also runs in the browser (web/js/engine/): a port of the
   live session to JavaScript on ONNX Runtime Web, in a Web Worker, with the same models, thresholds
   and replies as the server. Replayed through both, a 47-second phone recording gives the same state

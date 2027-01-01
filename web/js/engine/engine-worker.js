@@ -8,6 +8,7 @@
 const VERSION = new URL(self.location.href).searchParams.get('v') || '';
 const withV = (u) => (VERSION ? `${u}${u.includes('?') ? '&' : '?'}v=${VERSION}` : u);
 importScripts(
+  withV('../asset-cache.js'),
   withV('../../vendor/ort/ort.wasm.min.js'),
   withV('features.js'),
   withV('handshape.js'),
@@ -25,59 +26,13 @@ ORT.env.logLevel = 'error';
 
 const MANIFEST_URL = new URL('../../engine/manifest.json', self.location.href).href;
 const SETTINGS_KEYS = ['sign_language', 'target_languages', 'confidence_threshold', 'video_aspect', 'fluent', 'spell'];
-const MODEL_CACHE = 'echo-models-v1';
 
 // ----------------------------------------------------------------------------- downloads
-/** Model files never change under one name (the name carries a hash): keep them across visits. */
-async function cachedBytes(url, label, blocking = false) {
-  let cache = null;
-  try {
-    cache = await caches.open(MODEL_CACHE);
-    const hit = await cache.match(url);
-    if (hit) return new Uint8Array(await hit.arrayBuffer());
-  } catch (_) {
-    cache = null; // private mode etc.: just download
-  }
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${label}: HTTP ${res.status}`);
-  const total = Number(res.headers.get('content-length')) || 0;
-  let bytes;
-  if (res.body && total) {
-    const reader = res.body.getReader();
-    bytes = new Uint8Array(total);
-    let got = 0;
-    let shown = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (got + value.length > bytes.length) {
-        const grown = new Uint8Array(Math.max(bytes.length * 2, got + value.length));
-        grown.set(bytes);
-        bytes = grown;
-      }
-      bytes.set(value, got);
-      got += value.length;
-      if (got - shown > 1 << 19 || got === total) { shown = got; progress(label, got, total, blocking); }
-    }
-    bytes = bytes.subarray(0, got);
-  } else {
-    bytes = new Uint8Array(await res.arrayBuffer());
-  }
-  if (cache) {
-    try {
-      await cache.put(url, new Response(bytes, { headers: { 'Content-Type': 'application/octet-stream' } }));
-      pruneCache(cache, url);
-    } catch (_) {}
-  }
-  return bytes;
-}
-
-/** Drop older versions of the same model (same file name before the hash). */
-async function pruneCache(cache, keep) {
-  const stem = (u) => new URL(u).pathname.replace(/\.[0-9a-f]{8,}\.[a-z]+$/, '');
-  try {
-    for (const req of await cache.keys()) if (req.url !== keep && stem(req.url) === stem(keep)) await cache.delete(req);
-  } catch (_) {}
+/** Model files never change under one name (the name carries a hash) and the runtime carries the
+ *  release (?v=): kept on the device between visits (asset-cache.js), fetched gzip-compressed
+ *  (the static build stores a .gz copy of each). */
+function cachedBytes(url, label, blocking = false) {
+  return self.EchoAssets.bytes(url, { label, gz: true, onProgress: (got, total) => progress(label, got, total, blocking) });
 }
 
 async function fetchJSON(url) {

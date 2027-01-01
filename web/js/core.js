@@ -413,7 +413,7 @@
   let trackerPromise = null;
   let cpuTrackerPromise = null;
   // Bump when tracker-build.js or track-worker.js change (browsers cache them).
-  const TRACKER_V = '4';
+  const TRACKER_V = '5';
   let builderPromise = null;
   // ?hands=cpu|gpu on a camera page picks the hand tracker's processor (to compare on one phone).
   const HAND_DELEGATE = (() => {
@@ -430,23 +430,36 @@
     if (want === 'split' || want === 'holistic') return want;
     return /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent || '') ? 'split' : 'holistic';
   })();
+  // gz: the static build keeps gzip-compressed copies of the tracking files (asset-cache.js).
   const trackerCfg = (forceCPU) => ({
     MP_BASE, MP_VER, forceCPU, handDelegate: HAND_DELEGATE, pipeline: TRACK_PIPELINE, POSE_IDX, FACE_IDX, FACE_CHANNELS,
+    gz: !!window.ECHO_STATIC,
   });
 
-  function loadTrackerBuilder() {
-    if (self.EchoBuildTracker) return Promise.resolve();
-    if (!builderPromise) {
-      builderPromise = new Promise((resolve, reject) => {
+  const scriptPromises = {};
+  function loadScript(src) {
+    if (!scriptPromises[src]) {
+      scriptPromises[src] = new Promise((resolve, reject) => {
         const tag = document.createElement('script');
-        tag.src = `/static/js/tracker-build.js?v=${TRACKER_V}`;
+        tag.src = src;
         tag.onload = () => resolve();
         tag.onerror = () => {
-          builderPromise = null;
+          delete scriptPromises[src];
           reject(new Error('Couldn’t load hand tracking.'));
         };
         document.head.appendChild(tag);
       });
+    }
+    return scriptPromises[src];
+  }
+  const loadAssetCache = () => (self.EchoAssets ? Promise.resolve() : loadScript(`/static/js/asset-cache.js?v=${TRACKER_V}`));
+
+  function loadTrackerBuilder() {
+    if (self.EchoBuildTracker) return Promise.resolve();
+    if (!builderPromise) {
+      builderPromise = loadAssetCache()
+        .then(() => loadScript(`/static/js/tracker-build.js?v=${TRACKER_V}`))
+        .catch((err) => { builderPromise = null; throw err; });
     }
     return builderPromise;
   }
@@ -675,17 +688,25 @@
   let prefetched = false;
 
   // Start downloading the tracking models (about 25 MB) as soon as a camera page opens, so they are
-  // usually in the browser cache by the time the person presses Start.  Cached for 30 days after.
+  // usually on the device by the time the person presses Start.  The big files go into Echo's own
+  // cache (asset-cache.js), which the tracking threads read from; they stay there between visits.
   function prefetchTracker() {
     if (prefetched || trackerPromise || typeof fetch !== 'function') return;
     prefetched = true;
     const models = TRACK_PIPELINE === 'split'
       ? ['hand_landmarker.task', 'pose_landmarker_lite.task', 'face_landmarker.task']
       : ['holistic_landmarker.task', 'hand_landmarker.task'];
-    const files = ['vision_wasm_internal.wasm', ...models, 'vision_wasm_internal.js', 'vision_bundle.mjs'];
-    const go = () => files.forEach((f) => {
-      fetch(`${MP_BASE}/${f}?v=${MP_VER}`, { priority: 'low' }).then((r) => r.arrayBuffer()).catch(() => {});
-    });
+    const big = ['vision_wasm_internal.wasm', ...models];
+    const small = ['vision_wasm_internal.js', 'vision_bundle.mjs'];
+    const gz = !!window.ECHO_STATIC;
+    const go = () => {
+      small.forEach((f) => {
+        fetch(`${MP_BASE}/${f}?v=${MP_VER}`, { priority: 'low' }).then((r) => r.arrayBuffer()).catch(() => {});
+      });
+      loadAssetCache().then(() => {
+        big.forEach((f) => self.EchoAssets.warm(`${MP_BASE}/${f}?v=${MP_VER}`, { gz, label: f }));
+      }).catch(() => {});
+    };
     if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 1500 });
     else setTimeout(go, 500);
   }

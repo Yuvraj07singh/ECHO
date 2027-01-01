@@ -58,6 +58,23 @@ recognition all stay on the device; only words go out, for translation (MyMemory
 Parity is checked by replay: the same recording through `scripts/replay_landmarks.py` and through the
 worker, with the recording's clock, must give the same segmenter, hold and span state on every frame.
 
+Downloads are what a first visit waits for, so the build keeps them small:
+
+- **8-bit weights.** `scripts/quantize_model.py` stores every weight matrix as int8 with one scale
+  per block of 32 numbers, behind a `DequantizeLinear` node (ONNX opset 21): about 30% of the
+  float32 size. The engine loads models with `session.disable_quant_qdq`, so ONNX Runtime turns the
+  weights back into float32 constants once, at load, and the models run as fast as before. The
+  server keeps the float32 models.
+- **Compressed copies.** Static hosts send files as they are. The build writes a gzip copy next
+  to each big file (`.wasm`, `.task`, `.onnx`); `web/js/asset-cache.js` fetches it and unpacks it
+  with `DecompressionStream`. The runtimes shrink to about a quarter.
+- **Kept on the device.** A Hugging Face static Space serves big files through a one-time download
+  link marked `no-store`, so the browser's own cache never reuses them. `asset-cache.js` keeps them
+  in Cache Storage under Echo's own address (which includes the release, `?v=`, or a content
+  hash), prunes older versions, and uses a Web Lock per file, so that a page prefetching a file and
+  two tracking threads starting together download it once. MediaPipe gets its models as buffers
+  and its WebAssembly as a `blob:` address, which is why `connect-src` allows `blob:`.
+
 ## 2. Recognition (`echo/pipeline/`)
 
 | Component | File | What it does |

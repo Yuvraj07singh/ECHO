@@ -23,7 +23,14 @@
 
   class OnnxModel {
     static async load(url, meta) {
-      const session = await root.ort.InferenceSession.create(url, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+      // The static build stores weights as 8-bit behind DequantizeLinear (scripts/quantize_model.py).
+      // disable_quant_qdq lets ONNX Runtime fold those into float32 constants once, at load, so
+      // the model runs as fast as a float32 one.
+      const session = await root.ort.InferenceSession.create(url, {
+        executionProviders: ['wasm'],
+        graphOptimizationLevel: 'all',
+        extra: { session: { disable_quant_qdq: '1' } },
+      });
       const m = new this();
       m.session = session;
       m.input = session.inputNames[0];

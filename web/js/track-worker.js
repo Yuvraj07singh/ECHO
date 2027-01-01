@@ -4,7 +4,7 @@
    its WebAssembly runtime with importScripts, which module workers don't have. */
 'use strict';
 
-importScripts(`tracker-build.js${self.location.search}`);
+importScripts(`asset-cache.js${self.location.search}`, `tracker-build.js${self.location.search}`);
 
 let tracker = null;
 

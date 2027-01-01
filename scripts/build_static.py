@@ -16,6 +16,11 @@ dictionary demos.  Nothing from ``data/`` is copied.
     python scripts/build_static.py            # build deploy/static/
     python scripts/build_static.py --check    # build, then list what's inside
 
+Downloads are kept small, since visitors wait for them: the models get 8-bit weights
+(``scripts/quantize_model.py``; ``--full-precision`` keeps float32) and the big files get a
+gzip-compressed copy next to them (name + ``.gz``), which ``web/js/asset-cache.js`` fetches and
+unpacks.  The uncompressed files stay too, for browsers that can't unpack.
+
 Publishing (Hugging Face static Space, free; needs `hf auth login` with write access):
     python scripts/build_static.py --publish <user>/<space>
 """
@@ -24,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import gzip
 import hashlib
 import json
 import os
@@ -38,6 +44,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
 
 OUT = ROOT / "deploy" / "static"
 MARKER = ".echo-static-build"
@@ -66,6 +73,10 @@ TEMPLATE_PAGES = {
     "review.html",
 }
 LANGS = ("asl", "isl")
+# Big files that get a .gz copy (when it saves at least GZ_MIN_SAVING).  The host serves files as
+# they are, uncompressed: the runtimes (.wasm) shrink to about a quarter.
+GZ_SUFFIXES = {".wasm", ".task", ".onnx"}
+GZ_MIN_SAVING = 0.05
 
 SPACE_README = """---
 title: Echo
@@ -96,6 +107,21 @@ def file_hash(path: Path) -> str:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()[:10]
+
+
+def gzip_copies(folder: Path) -> tuple[int, int]:
+    """name.gz next to every big file it shrinks.  → (files, bytes saved)."""
+    count = saved = 0
+    for f in sorted(folder.rglob("*")):
+        if not f.is_file() or f.suffix not in GZ_SUFFIXES:
+            continue
+        raw = f.read_bytes()
+        packed = gzip.compress(raw, compresslevel=9, mtime=0)  # mtime 0: the same bytes every build
+        if len(packed) <= (1 - GZ_MIN_SAVING) * len(raw):
+            f.with_name(f.name + ".gz").write_bytes(packed)
+            count += 1
+            saved += len(raw) - len(packed)
+    return count, saved
 
 
 def clean_out() -> None:
@@ -150,7 +176,8 @@ def csp(script_hashes: list[str]) -> str:
             "media-src 'self' blob:",
             "font-src 'self' data:",
             # Large files on a Hugging Face Space are redirected to its file storage (*.hf.co).
-            "connect-src 'self' https://*.hf.co https://*.huggingface.co https://api.mymemory.translated.net",
+            # blob: the tracker's WebAssembly, unpacked from Echo's on-device cache (asset-cache.js).
+            "connect-src 'self' blob: https://*.hf.co https://*.huggingface.co https://api.mymemory.translated.net",
             "worker-src 'self' blob:",
             "object-src 'none'",
             "base-uri 'self'",
@@ -189,9 +216,10 @@ def redirect_page(to: str) -> str:
     )
 
 
-def build() -> Path:
+def build(full_precision: bool = False) -> Path:
     os.environ.setdefault("ECHO_LOG_LEVEL", "WARNING")
     from fastapi.testclient import TestClient
+    from quantize_model import quantize_for_browser
 
     from echo.api.app import create_app
     from echo.pipeline.personal import model_key
@@ -218,8 +246,15 @@ def build() -> Path:
     model_out = static / "models"
     model_out.mkdir(parents=True)
 
+    shrink_dir = Path(tempfile.mkdtemp(prefix="echo-int8-"))
+
     def model_file(name: str) -> str:
         src = models_dir / name
+        if src.suffix == ".onnx" and not full_precision:
+            small = shrink_dir / name
+            info = quantize_for_browser(src, small)
+            print(f"  {name}: {info['bytes_in'] / 1e6:.1f} MB -> {info['bytes_out'] / 1e6:.1f} MB (8-bit weights)")
+            src = small
         dst = f"{src.stem}.{file_hash(src)}{src.suffix}"
         shutil.copy2(src, model_out / dst)
         return f"../models/{dst}"  # relative to static/engine/manifest.json
@@ -366,6 +401,9 @@ def build() -> Path:
                 sys.exit(f"{route}: HTTP {res.status_code}")
             (OUT / name).write_text(static_page(res.text, version), encoding="utf-8")
     shutil.rmtree(empty, ignore_errors=True)
+    shutil.rmtree(shrink_dir, ignore_errors=True)
+    packed, saved = gzip_copies(static)
+    print(f"  {packed} compressed copies (.gz), {saved / 1e6:.1f} MB less to download")
     for name, to in REDIRECTS.items():
         (OUT / name).write_text(redirect_page(to), encoding="utf-8")
     shutil.copy2(ROOT / "LICENSE", OUT / "LICENSE")
@@ -399,8 +437,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true", help="list the biggest files after building")
     parser.add_argument("--publish", metavar="USER/SPACE", help="upload the build to this Hugging Face Space")
+    parser.add_argument("--full-precision", action="store_true", help="float32 models (no 8-bit weights)")
     args = parser.parse_args()
-    out = build()
+    out = build(full_precision=args.full_precision)
     if args.check:
         files = sorted((f for f in out.rglob("*") if f.is_file()), key=lambda f: f.stat().st_size, reverse=True)
         for f in files[:25]:

@@ -82,6 +82,19 @@ appear in training. A new model is installed only if it beats the live model on 
 | ASL | Fingerspelling | 694 phrases from 5 unseen signers | 60% of characters; 11.7% of phrases exact |
 | Both | Static hand shapes | 169,093 hands of 4,104 unseen people (HaGRID) | 99.2% |
 
+**The browser build** (the public demo) runs the same models with 8-bit weights
+(`scripts/quantize_model.py`: int8 with one scale per block of 32 numbers, turned back into float32
+when the model loads), about 30% of the download. Measured on the same held-out data as the
+float32 models:
+
+| Model | Test | Float32 | 8-bit weights |
+|---|---|---|---|
+| ASL signs | 8,000 test clips: as filmed / new person / phone / both | 69.3 / 66.6 / 65.4 / 62.9% | 69.2 / 66.5 / 65.3 / 62.9% |
+| ISL signs | 816 INCLUDE test clips: as filmed / new person / phone / both | 98.4 / 97.7 / 98.3 / 97.2% | 98.4 / 97.8 / 98.2 / 97.2% |
+| ASL fingerspelling | 400 test phrases: characters right, with the letter model | 57.9% | 57.8% |
+| ISL continuous | 1,000 stitched sentences: word error rate / sentences fully right | 6.07% / 80.6% | 6.07% / 80.7% |
+| ASL continuous | 1,000 stitched sentences: word error rate / sentences fully right | 54.2% / 16.5% | 54.2% / 16.6% |
+
 ## Limitations
 
 - **Continuous signing is much harder than isolated signs.** Stitched-sentence results overstate

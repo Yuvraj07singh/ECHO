@@ -25,14 +25,17 @@ served as static files, free and without a server that can sleep or run out of h
 ```bash
 python scripts/build_static.py                              # build deploy/static/
 python scripts/build_static.py --publish <user>/<space>     # build and upload to a Hugging Face static Space
+python scripts/build_static.py --full-precision             # float32 models instead of 8-bit weights
 ```
 
 Static Spaces are free on every Hugging Face account and serve `/talk` from `talk.html`, so the pages'
-links work unchanged. The build is about 170 MB. A first visit downloads the
-runtime and one language's sign reader (about 27 MB; the fingerspelling and fluent readers follow in
-the background) and keeps them in the browser, so later visits start in under a second. Without a
-server there is no server-side tracking, no contributions and no review queue; those pages and
-buttons are hidden. Any static host works (GitHub Pages, Netlify, S3), provided it resolves `/talk` to
+links work unchanged. The build is about 170 MB. A first visit to Talk downloads about 28 MB on a
+computer (the tracker and its models, the recognition runtime and one language's sign model;
+25 MB on a phone, whose tracker is split into lighter models), compressed, with 8-bit model weights;
+the fingerspelling and fluent readers follow in the background. Everything is kept on the device
+(`web/js/asset-cache.js`), so a later visit downloads nothing and tracking is ready about two
+seconds after Start. Without a server there is no server-side tracking, no contributions and no
+review queue; those pages and buttons are hidden. Any static host works (GitHub Pages, Netlify, S3), provided it resolves `/talk` to
 `talk.html`.
 
 ### Docker Compose (self-hosted)
