@@ -7,9 +7,10 @@ a hearing person can hold a conversation with nothing more than a laptop or phon
 [![CI](https://github.com/Yuvraj07singh/ECHO/actions/workflows/ci.yml/badge.svg)](https://github.com/Yuvraj07singh/ECHO/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)](https://www.python.org/downloads/)
-[![Live demo](https://img.shields.io/badge/demo-echo--sign.onrender.com-black.svg)](https://echo-sign.onrender.com)
+[![Live demo](https://img.shields.io/badge/demo-yuvraj167--echo.static.hf.space-black.svg)](https://yuvraj167-echo.static.hf.space)
 
-[Live demo](https://echo-sign.onrender.com) |
+[Live demo](https://yuvraj167-echo.static.hf.space) |
+[Server version](https://echo-sign.onrender.com) |
 [Documentation](docs/README.md) |
 [Model card](docs/model-card.md) |
 [Changelog](CHANGELOG.md)
@@ -153,13 +154,17 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 ## Deployment
 
-The public demo runs as a single Docker container on Render's free tier. Self-hosting with Docker
-Compose, the public-server hardening settings and every configuration option are covered in
-[docs/deployment.md](docs/deployment.md).
+The public demo is a static site on a free Hugging Face Space: hand tracking and sign recognition both
+run in the visitor's browser (ONNX Runtime Web), so there is no server to sleep, scale or pay for. The
+same pages also run against the Python server, which is deployed as a Docker container on Render's free
+tier. Building the static site, self-hosting with Docker Compose, the public-server hardening settings
+and every configuration option are covered in [docs/deployment.md](docs/deployment.md).
 
 ## Privacy and security
 
-- Camera video is processed on the device; the server receives landmark coordinates only.
+- Camera video is processed on the device. In the static demo, recognition runs on the device too;
+  only recognised words leave it, for translation. The server version receives landmark coordinates
+  only.
 - The public server stores nothing a user signs. Personal signs are kept as embeddings in the user's
   own browser.
 - The public server enforces per-visitor rate limits, session caps, request-size limits and a strict

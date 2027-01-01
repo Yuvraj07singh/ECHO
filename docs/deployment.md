@@ -16,6 +16,25 @@ is self-contained.
 
 ## Hosting options
 
+### Static site (the public demo, no server)
+
+Recognition can also run entirely in the browser (see
+[architecture](architecture.md#recognition-in-the-browser-the-static-build)), so the whole site can be
+served as static files, free and without a server that can sleep or run out of hours.
+
+```bash
+python scripts/build_static.py                              # build deploy/static/
+python scripts/build_static.py --publish <user>/<space>     # build and upload to a Hugging Face static Space
+```
+
+Static Spaces are free on every Hugging Face account and serve `/talk` from `talk.html`, so the pages'
+links work unchanged. The build is about 170 MB. A first visit downloads the
+runtime and one language's sign reader (about 27 MB; the fingerspelling and fluent readers follow in
+the background) and keeps them in the browser, so later visits start in under a second. Without a
+server there is no server-side tracking, no contributions and no review queue; those pages and
+buttons are hidden. Any static host works (GitHub Pages, Netlify, S3), provided it resolves `/talk` to
+`talk.html`.
+
 ### Docker Compose (self-hosted)
 
 ```bash
@@ -28,9 +47,9 @@ The Compose file mounts `models/` read-only, and `data/` and `logs/` as volumes.
 reverse proxy such as nginx or Caddy: browsers only allow camera and microphone access over HTTPS or
 on `localhost`.
 
-### Render (the public demo)
+### Render (the server version)
 
-The live demo runs on Render's free plan as a single Docker web service.
+The server version of the demo runs on Render's free plan as a single Docker web service.
 
 1. `python scripts/build_space.py` assembles a self-contained build (code, models, Dockerfile and
    `render.yaml`) in `deploy/render/`, with public-server settings baked in.

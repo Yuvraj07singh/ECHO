@@ -73,11 +73,11 @@ appear in training. A new model is installed only if it beats the live model on 
 
 | Language | Task | Test set | Result |
 |---|---|---|---|
-| ISL | Isolated signs (314) | INCLUDE test clips (some signers also appear in training) | 98.5% top-1 |
+| ISL | Isolated signs (314) | INCLUDE test clips (some signers also appear in training) | 98.5% top-1; 97.9% as a phone held close sees them |
 | ISL | Continuous, real signing | 200 ISL-CSLTR videos of unseen signers | 36% of known words recovered; 47% precision |
 | ISL | Continuous, stitched sentences | 300 sentences of unseen signers | 80% of sentences fully correct |
 | ISL | One-shot dictionary (4,758 words) | CISLR one-shot test | 18% top-1 (published baseline 16.8%) |
-| ASL | Isolated signs (2,930) | 26,601 test clips | 69.7% top-1, 87.7% top-5 |
+| ASL | Isolated signs (2,930) | 26,601 test clips | 70.0% top-1, 88.0% top-5; 66.0% as a phone sees them |
 | ASL | Continuous, stitched sentences | 300 sentences of unseen signers | 13% fully correct; 82% precision |
 | ASL | Fingerspelling | 694 phrases from 5 unseen signers | 60% of characters; 11.7% of phrases exact |
 | Both | Static hand shapes | 169,093 hands of 4,104 unseen people (HaGRID) | 99.2% |
@@ -91,6 +91,10 @@ appear in training. A new model is installed only if it beats the live model on 
   and correcting signs in the app is the intended remedy.
 - **Capture conditions.** Low light, cluttered backgrounds, hands leaving the frame and low frame
   rates reduce accuracy. Tracking below about 15 frames per second costs roughly 5 percentage points.
+  Both sign models are trained half the time on clips reframed the way a phone held close sees them
+  (head near the top, shoulders cut off, 8 to 24 frames a second); through the live session that
+  raised signs said correctly on phone-style replays from 90.2% to 94.1% (ISL) and from 29.1% to 30.3%
+  (ASL), at a cost of 0.4 points (ISL) as filmed.
 - **Vocabulary gaps.** Signs outside the training vocabulary cannot be recognised except as personal
   signs. Some common words, for example MY and NAME in ASL, are absent from the training data.
 - **Grammar.** Sign order is mapped to English with rules and limited facial grammar. Echo does not

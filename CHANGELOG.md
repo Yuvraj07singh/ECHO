@@ -8,6 +8,15 @@ All notable changes to Echo are documented in this file. The format follows
 
 ### Added
 
+- Echo without a server. Recognition now also runs in the browser (web/js/engine/): a port of the
+  live session to JavaScript on ONNX Runtime Web, in a Web Worker, with the same models, thresholds
+  and replies as the server. Replayed through both, a 47-second phone recording gives the same state
+  on every frame, in ASL and ISL, in normal, fluent and spelling modes; the fingerspelling reader with
+  its language model gives the same text on 48 of 48 reads. scripts/build_static.py builds the whole
+  site as static files (pages rendered by the real app, API answers saved from the real endpoints,
+  3,198 sign demos as float16 files) and publishes it to a free Hugging Face static Space;
+  web/js/static-mode.js answers the pages' WebSocket and API requests locally. Models are cached
+  in the browser after the first visit, so later visits start in under a second.
 - Phone conditions in training and testing: scripts/train_sequence.py --phone reframes training
   clips the way a phone held close sees them (head near the top, shoulders cut off, hands leaving
   the picture, 8 to 24 frames a second); scripts/evaluate_phone.py compares models as filmed, as a
@@ -34,6 +43,16 @@ All notable changes to Echo are documented in this file. The format follows
 
 ### Changed
 
+- The public demo moved to a Hugging Face static Space (https://yuvraj167-echo.static.hf.space), where
+  it can't sleep or run out of free hours; the Render server stays as the server version.
+- New sign models for both languages, trained half the time on clips reframed the way a phone held
+  close sees them. Through the live session, signs said correctly on phone-style replays rose from
+  90.2% to 94.1% (ISL) and from 29.1% to 30.3% (ASL); as filmed, ISL moved from 93.0% to 92.7% and
+  ASL from 42.1% to 42.2%. Offline, ASL top-1 rose from 69.7% to 70.0% and from 63.6% to 65.4% as a
+  phone sees it. Signs taught with the previous models need teaching again (their fingerprints
+  belong to the old model).
+- The status page, in the static build, shows this browser's own figures and drops the server-only
+  ones (sessions, connections, uptime).
 - Gentle signing is read. A hand counted as moving only above 2.5 palm lengths a second; people
   signing to a phone held close move at 1 to 1.7, so a real 47-second phone recording produced one
   sign. The threshold is now 1.0 (a still hand's tracking jitter stays under 0.3): the same

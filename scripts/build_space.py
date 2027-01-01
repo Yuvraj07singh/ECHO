@@ -193,6 +193,18 @@ def copy_tree(src: Path, dst: Path) -> None:
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".pytest_cache"))
 
 
+# The in-browser engine is for the static build (scripts/build_static.py); the server recognises signs itself.
+STATIC_ONLY = {ROOT / "web" / "js" / "engine", ROOT / "web" / "vendor" / "ort", ROOT / "web" / "js" / "static-mode.js"}
+
+
+def copy_web(src: Path, dst: Path) -> None:
+    def ignore(folder: str, names: list[str]) -> set[str]:
+        skip = set(shutil.ignore_patterns("__pycache__", "*.pyc")(folder, names))
+        return skip | {n for n in names if (Path(folder) / n).resolve() in STATIC_ONLY}
+
+    shutil.copytree(src, dst, ignore=ignore)
+
+
 def build(name: str = "render") -> Path:
     target = TARGETS[name]
     OUT = ROOT / "deploy" / target["out"]
@@ -205,7 +217,7 @@ def build(name: str = "render") -> Path:
         else:
             old.unlink()
     copy_tree(ROOT / "echo", OUT / "echo")
-    copy_tree(ROOT / "web", OUT / "web")
+    copy_web(ROOT / "web", OUT / "web")
     (OUT / "scripts").mkdir()
     shutil.copy2(ROOT / "scripts" / "run_server.py", OUT / "scripts" / "run_server.py")
     shutil.copy2(ROOT / "config.yaml", OUT / "config.yaml")

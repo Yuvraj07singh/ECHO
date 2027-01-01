@@ -40,6 +40,24 @@ Video never leaves the browser. On the public server, server-side tracking is sw
 (`ECHO_MAX_SERVER_TRACKING=0`). On a private server, a browser that can't run MediaPipe can send small
 camera frames instead, which are tracked server-side (`echo/core/landmark_extractor.py`).
 
+### Recognition in the browser (the static build)
+
+`web/js/engine/` is the live session (section 2) in JavaScript: features (`features.js`), the
+hand-shape and ISL letter networks (`handshape.js`, `gesture.js`), the sign, fingerspelling and fluent
+readers on ONNX Runtime Web with the n-gram beam search (`readers.js`), expressions and sentences
+(`language.js`), taught signs (`personal.js`) and `TranslationSession` itself (`session.js`). Each file
+names the Python module it ports and keeps its constants. `engine-worker.js` runs it in a Web
+Worker and answers the same messages as `/ws/translate`; `web/js/static-mode.js` hands a page's
+`/ws/translate` socket and `/api/*` requests to it, so the pages are unchanged.
+
+`scripts/build_static.py` starts the real app in-process and saves its pages and API answers as files
+(`deploy/static/`), renames model files by content hash so browsers can keep them, and converts the
+`.npz` networks to JSON plus float32 binaries. The result needs no server: video, hand positions and
+recognition all stay on the device; only words go out, for translation (MyMemory).
+
+Parity is checked by replay: the same recording through `scripts/replay_landmarks.py` and through the
+worker, with the recording's clock, must give the same segmenter, hold and span state on every frame.
+
 ## 2. Recognition (`echo/pipeline/`)
 
 | Component | File | What it does |
