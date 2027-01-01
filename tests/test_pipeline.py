@@ -101,6 +101,30 @@ def test_open_hand_location_signs(tmp_path):
     assert rec.predict(at_mouth, language="isl")[0] == "hello"
 
 
+@pytest.mark.models
+def test_palm_beside_the_face_close_to_a_phone_is_not_thank_you(tmp_path):
+    """Held close to a phone, a hand looks far bigger than the face: a palm raised beside the face
+    was within a palm length of the mouth and read as THANK YOU.  Fingertips on the chin still are."""
+    rec = SignGestureRecognizer(custom_dir=tmp_path)
+    aspect = 0.75
+    hand = _real_hand("open_hand", palm=0.18, cx=0.72, cy=0.85, aspect=aspect)
+    pts = hand.reshape(21, 3)
+    tip = pts[8] if pts[8, 0] < pts[12, 0] else pts[12]  # the fingertip nearest the face
+
+    def with_face(mouth_x, mouth_y):
+        vec = _vec(right=hand)
+        face = vec[159:189].reshape(10, 3)
+        face[1] = [mouth_x - 0.075, mouth_y - 0.12, 0.0]  # eyes 0.15 apart
+        face[4] = [mouth_x + 0.075, mouth_y - 0.12, 0.0]
+        face[[3, 7, 8]] = [mouth_x, mouth_y, 0.0]
+        return vec
+
+    beside = with_face(float(tip[0]) - 0.19, float(tip[1]))  # 1.05 palms but 1.27 eye widths away
+    assert rec.predict(beside, language="asl", aspect=aspect)[0] == "hello"
+    on_chin = with_face(float(tip[0]) - 0.02, float(tip[1]) + 0.01)
+    assert rec.predict(on_chin, language="asl", aspect=aspect)[0] == "thank_you"
+
+
 def test_realtime_pipeline_demo_mode():
     pipeline = RealtimePipeline(
         model_path=None, config={"model": {"sequence_length": 5, "feature_dim": 189}}, translate=False
@@ -329,6 +353,37 @@ def test_held_sign_is_spoken_once(monkeypatch):
             s.process_landmarks(empty)
         res = [s.process_landmarks(_vec(right=_real_hand("v", cy=0.55 + k * 0.04))) for k in range(14)]
         assert not any(r["commit"] for r in res)
+        s.close()
+    finally:
+        pipeline.cleanup()
+
+
+@pytest.mark.models
+def test_raised_open_palm_held_still_is_hello(monkeypatch):
+    """HELLO as most people make it: an open palm held up.  Said once it has been held a second;
+    an open hand lower down is left to the moving-sign model (many signs start with one)."""
+    _camera_clock(monkeypatch)
+    pipeline = RealtimePipeline(model_path=None, config={}, translate=False)
+    try:
+        s = pipeline.create_session(language="asl")
+        if "hello" not in s._moving_vocab:
+            pytest.skip("the ASL moving-sign model doesn't know HELLO")
+
+        def palm(cy):
+            vec = _vec(right=_real_hand("open_hand", cx=0.62, cy=cy))
+            pose = vec[126:159].reshape(11, 3)
+            pose[5] = [0.62, 0.62, 0.0]  # shoulders
+            pose[6] = [0.38, 0.62, 0.0]
+            return vec
+
+        raised = [s.process_landmarks(palm(0.4)) for _ in range(60)]
+        said = [i for i, r in enumerate(raised) if r["commit"]]
+        assert [raised[i]["prediction"] for i in said] == ["hello"] and said[0] >= 29
+
+        for _ in range(12):
+            s.process_landmarks(np.zeros(189, dtype=np.float32))
+        low = [s.process_landmarks(palm(0.8)) for _ in range(60)]
+        assert not any(r["commit"] for r in low)
         s.close()
     finally:
         pipeline.cleanup()

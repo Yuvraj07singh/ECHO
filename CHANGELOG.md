@@ -8,6 +8,13 @@ All notable changes to Echo are documented in this file. The format follows
 
 ### Added
 
+- Phone conditions in training and testing: scripts/train_sequence.py --phone reframes training
+  clips the way a phone held close sees them (head near the top, shoulders cut off, hands leaving
+  the picture, 8 to 24 frames a second); scripts/evaluate_phone.py compares models as filmed, as a
+  new person, as a phone sees it, and both; scripts/evaluate_live.py --phone replays test clips
+  that way through a live session.
+- scripts/replay_landmarks.py replays a recording tracked in the browser through a live session
+  and prints what Echo says and when.
 - AWS deployment as code: a CloudFormation template (infra/aws/echo.yaml) that runs the public build
   on an EC2 Graviton server behind CloudFront (HTTPS, WebSockets, edge caching), reachable from
   CloudFront only and managed through Systems Manager, with scripts/deploy_aws.py to create, check,
@@ -27,6 +34,20 @@ All notable changes to Echo are documented in this file. The format follows
 
 ### Changed
 
+- Gentle signing is read. A hand counted as moving only above 2.5 palm lengths a second; people
+  signing to a phone held close move at 1 to 1.7, so a real 47-second phone recording produced one
+  sign. The threshold is now 1.0 (a still hand's tracking jitter stays under 0.3): the same
+  recording reads HELLO, THANK YOU, PLEASE, SORRY in order, and more test clips are read right in
+  both languages (ISL as filmed 92.3 to 93.0%, as a phone sees it 88.6 to 90.2%; ASL 41.0 to 42.1%
+  and 26.1 to 29.1%).
+- HELLO as most people make it, an open palm held up and still for a second, is said. An open hand
+  is otherwise still left to the moving-sign model, since many signs start with one.
+- THANK YOU needs the fingertips at the mouth measured against the face as well as the hand. Close
+  to a phone camera a hand looks far bigger than the face, and a palm held up beside the face was
+  read as THANK YOU.
+- The public demo keeps itself awake only 07:00 to midnight India time. Awake around the clock it
+  needed 744 of Render's 750 free hours a month, deploys used the rest, and Render stopped the site
+  at the end of December 2026 until the month turned.
 - Phones track several times faster. Holistic ran four models on every frame (body, face, two
   hands) and the hand tracker as well; a phone managed 5-10 frames a second, so signs reached the
   reader as a few jerky snapshots and the drawn hand trailed the real one. Phones now run the hand

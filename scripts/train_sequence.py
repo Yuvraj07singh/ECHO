@@ -134,6 +134,106 @@ def augment_frames(
     return pts.reshape(len(pts), 189)
 
 
+# Points inside Echo's 63-point frame (see echo/pipeline/sequence.py).
+_NOSE, _SHOULDER_L, _SHOULDER_R = 42, 47, 48  # pose 0, 11, 12
+_FACE_NOSE, _FACE_EYE_L, _FACE_EYE_R = 53, 54, 57  # face mesh 1, 33, 263
+
+
+def phone_view(
+    frames: np.ndarray,
+    aspect: float,
+    rng: np.random.Generator,
+    fps_range: tuple[float, float] = (8.0, 24.0),
+    src_fps: float = 30.0,
+) -> tuple[np.ndarray, float, float]:
+    """The same signing as a phone held in one hand sees it → (frames, aspect, fps).
+
+    Datasets are filmed on laptops and studio cameras: wide, the whole upper body
+    in view, 25-30 frames a second.  A phone is held close and upright: a
+    portrait picture with the head near the top, shoulders filling much of the
+    width, hands leaving the picture at the sides and bottom (the tracker then
+    loses them), and a phone tracks fewer frames a second.  The body tracker
+    still guesses body points outside the picture, less precisely.
+    """
+    f = np.array(frames, dtype=np.float32)
+    T = len(f)
+    # Frame rate: keep the frames a slower phone would have tracked.
+    fps = float(rng.uniform(*fps_range))
+    if T > 4 and fps < src_fps:
+        step = src_fps / fps
+        n = max(4, int(round(T / step)))
+        idx = np.clip(np.rint(rng.uniform(0, step) + np.arange(n) * step).astype(int), 0, T - 1)
+        f = f[idx]
+    else:
+        fps = src_fps
+    pts = f.reshape(len(f), 63, 3).copy()
+    present = np.any(pts[:, :, :2] != 0, axis=2)
+    X = pts[:, :, 0]
+    Y = pts[:, :, 1] * aspect  # in picture widths, so distances are true
+
+    def median_point(i):
+        m = present[:, i]
+        return (float(np.median(X[m, i])), float(np.median(Y[m, i]))) if m.any() else None
+
+    head = median_point(_NOSE) or median_point(_FACE_NOSE)
+    both = present[:, _SHOULDER_L] & present[:, _SHOULDER_R]
+    if both.any():
+        span = float(
+            np.median(
+                np.hypot(X[both, _SHOULDER_L] - X[both, _SHOULDER_R], Y[both, _SHOULDER_L] - Y[both, _SHOULDER_R])
+            )
+        )
+    else:
+        eyes = present[:, _FACE_EYE_L] & present[:, _FACE_EYE_R]
+        span = (
+            4.0
+            * float(
+                np.median(
+                    np.hypot(X[eyes, _FACE_EYE_L] - X[eyes, _FACE_EYE_R], Y[eyes, _FACE_EYE_L] - Y[eyes, _FACE_EYE_R])
+                )
+            )
+            if eyes.any()
+            else 0.0
+        )
+    if head is None or span < 1e-3:
+        return pts.reshape(len(pts), 189), aspect, fps  # can't place the person: timing only
+    hand_before = present[:, :42].any(axis=1).sum()
+    out = pts
+    new_aspect = aspect
+    for fill in (float(rng.uniform(0.5, 1.0)), 0.4, 0.3):  # shoulders fill this share of the width
+        # (held close first; then further away, as someone signing low would hold it)
+        new_aspect = float(rng.choice([4 / 3, 16 / 9, 1.0], p=[0.6, 0.25, 0.15]))
+        w = span / fill
+        h = new_aspect * w
+        x0 = head[0] + rng.normal(0, 0.06) * w - w / 2
+        y0 = head[1] - rng.uniform(0.25, 0.42) * h  # the head a little above the middle
+        q = pts.copy()
+        q[:, :, 0] = (X - x0) / w
+        q[:, :, 1] = (Y - y0) / h
+        q[:, :, 2] = pts[:, :, 2] / w
+        outside = (q[:, :, 0] < 0) | (q[:, :, 0] > 1) | (q[:, :, 1] < 0) | (q[:, :, 1] > 1)
+        keep = present.copy()
+        for start in (0, 21):  # a hand mostly out of the picture is lost
+            hand = slice(start, start + 21)
+            gone = outside[:, start] | (outside[:, hand].sum(axis=1) > 6)
+            keep[gone, hand] = False
+        keep[outside[:, _FACE_NOSE], 53:63] = False  # face out of the picture
+        body = slice(42, 53)  # body points outside the picture: guessed, roughly
+        far = np.maximum.reduce(
+            [-q[:, body, 0], q[:, body, 0] - 1, -q[:, body, 1], q[:, body, 1] - 1, np.zeros_like(q[:, body, 0])]
+        )
+        q[:, body, :2] += (
+            rng.normal(0, 1, q[:, body, :2].shape) * (np.where(far > 0, 0.02 + 0.15 * far, 0.0))[:, :, None]
+        )
+        q[~keep] = 0.0
+        out = q
+        if hand_before == 0 or keep[:, :42].any(axis=1).sum() >= 0.5 * hand_before:
+            break
+    else:  # both framings lost most of the signing: keep the clip as filmed (timing only)
+        return pts.reshape(len(pts), 189), aspect, fps
+    return out.reshape(len(out), 189).astype(np.float32), new_aspect, fps
+
+
 def live_piece(frames: np.ndarray, aspect: float, rng: np.random.Generator) -> np.ndarray:
     """What the live segmenter would hand the model for this clip.
 
@@ -194,9 +294,25 @@ class ClipDataset:
     pickled copy of the whole dataset (too big to pass for ASL Signs)."""
 
     def __init__(
-        self, frames_path, offsets, idx, y, aspect, use_face, train, seed=0, piece_rate=0.0, strength=1.0, shifted=False
+        self,
+        frames_path,
+        offsets,
+        idx,
+        y,
+        aspect,
+        use_face,
+        train,
+        seed=0,
+        piece_rate=0.0,
+        strength=1.0,
+        shifted=False,
+        phone_rate=0.0,
+        phone=False,
     ):
         self.piece_rate, self.strength = piece_rate, strength
+        # phone_rate: share of training clips seen as a phone sees them (phone_view);
+        # phone: a fixed, repeatable phone version of the test clips.
+        self.phone_rate, self.phone = phone_rate, phone
         # shifted: a fixed, repeatable "new person, new camera" version of the
         # test clips — measures robustness, not just accuracy on the dataset.
         self.shifted = shifted
@@ -223,11 +339,15 @@ class ClipDataset:
         a = float(self.aspect[i])
         if self.train:
             rng = np.random.default_rng(self.seed * 1_000_003 + k * 7919 + int(time.time_ns() % 1_000_000))
+            if rng.random() < self.phone_rate:
+                fr, a, _ = phone_view(fr, a, rng)
             if rng.random() < self.piece_rate:
                 fr = live_piece(fr, a, rng)
             fr = augment_frames(fr, a, rng, strength=self.strength)
         elif self.shifted:
             fr = augment_frames(fr, a, np.random.default_rng(1_000 + int(i)), strength=1.0)
+        elif self.phone:
+            fr, a, _ = phone_view(fr, a, np.random.default_rng(2_000 + int(i)))
         feats = clip_features(fr, a, use_face=self.use_face)
         if feats is None:
             feats = np.zeros((SEQ_LEN, feature_dim()), dtype=np.float32)
@@ -327,6 +447,9 @@ def main() -> int:
         help="start from this checkpoint (e.g. the ASL model) — transfer learning; "
         "layers whose shape differs (the output layer) start fresh",
     )
+    ap.add_argument(
+        "--phone", type=float, default=0.0, help="share of training clips seen as a phone held close sees them"
+    )
     ap.add_argument("--lr", type=float, default=1.5e-3)
     ap.add_argument("--out", default="", help="where to write the model (default models/<language>_signs.onnx)")
     ap.add_argument(
@@ -392,10 +515,21 @@ def main() -> int:
 
     loader_kw = dict(num_workers=args.workers, persistent_workers=args.workers > 0)
     train_ds = ClipDataset(
-        frames_path, offsets, tr, y_all[tr], aspect, use_face, True, args.seed, args.piece_rate, strength=args.aug
+        frames_path,
+        offsets,
+        tr,
+        y_all[tr],
+        aspect,
+        use_face,
+        True,
+        args.seed,
+        args.piece_rate,
+        strength=args.aug,
+        phone_rate=args.phone,
     )
     test_ds = ClipDataset(frames_path, offsets, te, y_all[te], aspect, use_face, False)
     shifted_ds = ClipDataset(frames_path, offsets, te, y_all[te], aspect, use_face, False, shifted=True)
+    phone_ds = ClipDataset(frames_path, offsets, te, y_all[te], aspect, use_face, False, phone=True)
     train_dl = torch.utils.data.DataLoader(train_ds, batch_size=args.batch, shuffle=True, drop_last=True, **loader_kw)
     test_dl = torch.utils.data.DataLoader(test_ds, batch_size=256, shuffle=False, **loader_kw)
 
@@ -475,6 +609,9 @@ def main() -> int:
     sp, sy = evaluate(torch.utils.data.DataLoader(shifted_ds, batch_size=256, shuffle=False, num_workers=0))
     shifted_top1 = float((sp.argmax(1) == sy).mean())
     print(f"TEST, new person + new camera (simulated): top-1 {shifted_top1:.4f}")
+    pp, py = evaluate(torch.utils.data.DataLoader(phone_ds, batch_size=256, shuffle=False, num_workers=0))
+    phone_top1 = float((pp.argmax(1) == py).mean())
+    print(f"TEST, phone held close, 8-24 fps (simulated): top-1 {phone_top1:.4f}")
     ckpt_dir = Path("data") / "checkpoints"
     ckpt_dir.mkdir(parents=True, exist_ok=True)
     if args.out:
@@ -514,6 +651,8 @@ def main() -> int:
         "test_top1": round(top1, 4),
         "test_top5": round(top5, 4),
         "test_top1_new_person_camera": round(shifted_top1, 4),
+        "test_top1_phone": round(phone_top1, 4),
+        "phone_training": args.phone,
         "pretrained_from": Path(args.init).stem if args.init else None,
         "augmentation": args.aug,
         "test_clips": int(len(yy)),

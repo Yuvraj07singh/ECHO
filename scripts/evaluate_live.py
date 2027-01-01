@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dataset", required=True, choices=["include", "asl-signs"])
+    ap.add_argument("--dataset", required=True, choices=["include", "asl-signs", "asl-big"])
     ap.add_argument("--language", required=True, choices=["asl", "isl"])
     ap.add_argument("--limit", type=int, default=0, help="evaluate at most this many test clips")
     ap.add_argument("--fixture", default="", help="write N correct clips to tests/fixtures/<lang>_clips.npz")
@@ -40,7 +40,13 @@ def main() -> int:
         action="store_true",
         help="replay each clip as a new person on a new camera (same changes training uses)",
     )
+    ap.add_argument(
+        "--phone",
+        action="store_true",
+        help="replay each clip as a phone held close sees it, at the phone's 8-24 frames a second",
+    )
     ap.add_argument("--models", default="models", help="folder with the sign models to test")
+    ap.add_argument("--no-save", action="store_true", help="don't write the result into the model's .json")
     args = ap.parse_args()
 
     import time as real_time
@@ -48,13 +54,13 @@ def main() -> int:
     import echo.pipeline.realtime as rt
     from echo.pipeline.realtime import RealtimePipeline
 
-    clock = {"now": 1000.0}
+    clock = {"now": 1000.0, "fps": 30.0}
 
     def monotonic():
-        return clock["now"]  # advanced by exactly 1/30 s per frame below
+        return clock["now"]  # advanced by exactly one frame's time per frame below
 
     def feed(f):
-        clock["now"] += 1 / 30
+        clock["now"] += 1 / clock["fps"]
         return session.process_landmarks(f)
 
     rt.time = types.SimpleNamespace(
@@ -62,7 +68,8 @@ def main() -> int:
     )
 
     d = np.load(f"data/datasets/{args.dataset}.npz")
-    frames, offsets, labels, split, aspect = d["frames"], d["offsets"], d["labels"], d["split"], d["aspect"]
+    offsets, labels, split, aspect = d["offsets"], d["labels"], d["split"], d["aspect"]
+    frames = d["frames"] if "frames" in d.files else np.load(f"data/datasets/{args.dataset}.frames.npy", mmap_mode="r")
     test = np.where(split == "test")[0]
     if args.limit and len(test) > args.limit:
         test = np.random.default_rng(0).choice(test, args.limit, replace=False)
@@ -82,14 +89,20 @@ def main() -> int:
         if lab not in known:
             continue
         session.reset()
-        session.update_settings(video_aspect=float(aspect[i]))
         clip = frames[offsets[i] : offsets[i + 1]].astype(np.float32)
+        a = float(aspect[i])
+        clock["fps"] = 30.0
+        if args.phone:
+            from train_sequence import phone_view
+
+            clip, a, clock["fps"] = phone_view(clip, a, np.random.default_rng(2_000 + int(i)))
+        session.update_settings(video_aspect=a)
         if args.shift:
             from train_sequence import augment_frames
 
-            clip = augment_frames(clip, float(aspect[i]), np.random.default_rng(1_000 + int(i)), strength=1.0)
+            clip = augment_frames(clip, a, np.random.default_rng(1_000 + int(i)), strength=1.0)
         said = []
-        for f in list(clip) + [empty] * 6:
+        for f in list(clip) + [empty] * max(6, int(clock["fps"] * 0.2)):
             r = feed(f)
             if r.get("retract") and said and said[-1] == r["retract"]:
                 said.pop()  # withdrawn: it was the start of the moving sign
@@ -126,10 +139,12 @@ def main() -> int:
     print("wrong answers:", dict(wrong_kinds))
     print("most common:", ", ".join(f"{k} ({v})" for k, v in mistakes.most_common(12)))
     meta_path = Path(args.models) / f"{args.language}_signs.json"
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    meta["live_eval_new_person_camera" if args.shift else "live_eval"] = report
-    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
-    if good_clips and not args.shift:
+    if not args.no_save:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        key = "live_eval" + ("_phone" if args.phone else "") + ("_new_person_camera" if args.shift else "")
+        meta[key] = report
+        meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    if good_clips and not args.shift and not args.phone:
         a = float(aspect[test[0]])
         out = Path("tests/fixtures") / f"{args.language}_clips.npz"
         np.savez_compressed(out, aspect=np.float32(a), **good_clips)
