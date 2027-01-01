@@ -307,7 +307,8 @@ def content_security_policy(
             "img-src 'self' data: blob:",
             "media-src 'self' blob:",
             "font-src 'self' data:",
-            f"connect-src 'self' {ws}",
+            # blob: the tracker's WebAssembly, unpacked from the on-device cache (web/js/asset-cache.js).
+            f"connect-src 'self' blob: {ws}",
             "worker-src 'self' blob:",
             "object-src 'none'",
             "base-uri 'self'",

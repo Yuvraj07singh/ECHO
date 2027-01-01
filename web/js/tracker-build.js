@@ -32,12 +32,33 @@
     // the hands in one thread and the body and face in another, side by side (roles above).
     const pipeline = role ? 'split' : root.EchoTrackPipeline(cfg.pipeline, ua);
     const mp = await import(`${MP_BASE}/vision_bundle.mjs?v=${MP_VER}`);
+    // The big files (the WebAssembly runtime, 15 MB, and the models, 4-14 MB each) come through
+    // EchoAssets (asset-cache.js): kept on the device between visits, and fetched compressed where
+    // the host has a .gz copy (cfg.gz, the static build).  Without it, by address as before.
+    const A = root.EchoAssets;
+    const at = (f) => new URL(`${MP_BASE}/${f}?v=${MP_VER}`, root.location.href).href;
+    const want = role === 'hands' ? ['hand_landmarker.task']
+      : role === 'body' ? ['pose_landmarker_lite.task', 'face_landmarker.task']
+        : pipeline === 'split' ? ['pose_landmarker_lite.task', 'face_landmarker.task', 'hand_landmarker.task']
+          : ['holistic_landmarker.task', 'hand_landmarker.task'];
+    const assets = {};
+    let wasmBinaryPath = at('vision_wasm_internal.wasm');
+    let blobURL = '';
+    if (A) {
+      const got = await Promise.all([
+        A.objectURL(wasmBinaryPath, { gz: !!cfg.gz, type: 'application/wasm', label: 'tracking' }),
+        ...want.map((f) => A.bytes(at(f), { gz: !!cfg.gz, label: f })),
+      ]);
+      blobURL = wasmBinaryPath = got[0];
+      want.forEach((f, i) => { assets[f] = got[i + 1]; });
+    }
+    const model = (f) => (assets[f] ? { modelAssetBuffer: assets[f] } : { modelAssetPath: at(f) });
     const fileset = {
-      wasmLoaderPath: `${MP_BASE}/vision_wasm_internal.js?v=${MP_VER}`,
-      wasmBinaryPath: `${MP_BASE}/vision_wasm_internal.wasm?v=${MP_VER}`,
+      wasmLoaderPath: at('vision_wasm_internal.js'),
+      wasmBinaryPath,
     };
     const options = (delegate) => ({
-      baseOptions: { modelAssetPath: `${MP_BASE}/holistic_landmarker.task?v=${MP_VER}`, delegate },
+      baseOptions: { ...model('holistic_landmarker.task'), delegate },
       runningMode: 'VIDEO',
       minFaceDetectionConfidence: 0.5,
       minFacePresenceConfidence: 0.5,
@@ -47,7 +68,7 @@
       outputFaceBlendshapes: true,
     });
     const poseOptions = (delegate) => ({
-      baseOptions: { modelAssetPath: `${MP_BASE}/pose_landmarker_lite.task?v=${MP_VER}`, delegate },
+      baseOptions: { ...model('pose_landmarker_lite.task'), delegate },
       runningMode: 'VIDEO',
       numPoses: 1,
       minPoseDetectionConfidence: 0.5,
@@ -55,7 +76,7 @@
       minTrackingConfidence: 0.5,
     });
     const faceOptions = (delegate) => ({
-      baseOptions: { modelAssetPath: `${MP_BASE}/face_landmarker.task?v=${MP_VER}`, delegate },
+      baseOptions: { ...model('face_landmarker.task'), delegate },
       runningMode: 'VIDEO',
       numFaces: 1,
       minFaceDetectionConfidence: 0.5,
@@ -95,7 +116,7 @@
     // fills in whatever hand Holistic missed.  Split, it finds every hand.
     let hands = null;
     const handOptions = (d) => ({
-      baseOptions: { modelAssetPath: `${MP_BASE}/hand_landmarker.task?v=${MP_VER}`, delegate: d },
+      baseOptions: { ...model('hand_landmarker.task'), delegate: d },
       runningMode: 'VIDEO',
       numHands: 2,
       minHandDetectionConfidence: 0.5,
@@ -124,6 +145,9 @@
       }
     }
     if (role === 'hands') delegate = handDelegate;
+    // Every tracker is built and holds its own copy now: let the downloaded bytes go.
+    if (blobURL) URL.revokeObjectURL(blobURL);
+    want.forEach((f) => { delete assets[f]; });
     const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
     // A body-tracker wrist worth going by: in the picture and confidently placed.
     const wristSeen = (p) => !!p && p.x > 0.02 && p.x < 0.98 && p.y > 0.02 && p.y < 0.98
