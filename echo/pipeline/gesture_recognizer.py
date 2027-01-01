@@ -111,6 +111,7 @@ BUILTIN_SIGNS: list[str] = list(dict.fromkeys(label for signs in LANGUAGE_SIGNS.
 _EDGE = 0.004  # a landmark this close to the frame edge = hand is cut off
 _MIN_PALM = 0.02  # palm smaller than 2% of the frame width = too far to read
 _THUMB_OUT = 0.68  # thumb tip ↔ index knuckle, in palm sizes (horns vs I-love-you)
+_MOUTH_EYES = 0.8  # THANK YOU: fingertips this close to the mouth, in eye widths (outer corners)
 
 # Custom-sign matching in the model's standardised feature space.  Measured on
 # HaGRID: the same shape by different people is ~4.8 apart (3 nearest of 60),
@@ -296,9 +297,16 @@ class SignGestureRecognizer:
         mouth_pts = face[[3, 7, 8]]  # chin, upper lip, lower lip
         mouth_pts = mouth_pts[np.any(mouth_pts != 0.0, axis=1)]
         if len(mouth_pts):
-            mouth = mouth_pts[:, :2].mean(axis=0) * np.array([1.0, aspect], dtype=np.float32)
+            scale = np.array([1.0, aspect], dtype=np.float32)
+            mouth = mouth_pts[:, :2].mean(axis=0) * scale
             tips = p[[8, 12]]
-            if float(np.linalg.norm(tips - mouth, axis=1).min()) / palm < 1.1:
+            near = float(np.linalg.norm(tips - mouth, axis=1).min())
+            # Measured against the face too: a hand close to a phone camera looks far bigger than the
+            # face, so "within a palm of the mouth" took in a palm held up beside the face (HELLO).
+            # Fingertips on the chin are within ~0.35 eye widths; a palm beside the face, ~1.4.
+            eyes = face[[1, 4], :2]
+            eye = float(np.linalg.norm((eyes[0] - eyes[1]) * scale)) if np.all(np.any(eyes != 0.0, axis=1)) else 0.0
+            if near / palm < 1.1 and (eye <= 0 or near / eye < _MOUTH_EYES):
                 return "thank_you"
         sh = pose[[5, 6]]
         if np.all(np.any(sh != 0.0, axis=1)):

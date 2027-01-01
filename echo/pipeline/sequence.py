@@ -208,7 +208,11 @@ class SignSegmenter:
     """
 
     PRE_ROLL = 8  # frames kept from before the movement starts
-    MOVE_SPEED = 2.5  # palm lengths per second = "moving"
+    # Palm lengths per second = "moving".  A still hand's tracking jitter stays under ~0.3; people
+    # signing on a phone (hand close to the camera, gentle movements) move at 1-1.7, which 2.5 missed
+    # (a real 47 s phone recording: 1 sign cut out instead of 3 of 4).  1.0 also reads more test
+    # clips right, in both languages, as filmed and as a phone sees them.
+    MOVE_SPEED = 1.0
     MIN_MOVING = 4  # moving frames needed for a clip to count
     END_STILL = 0.22  # seconds of stillness that end a sign
     END_ABSENT = 3  # frames without hands that end a sign

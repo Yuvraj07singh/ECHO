@@ -183,6 +183,24 @@ _SHAPE_RETRACT_SECONDS = 2.0
 _TEACH_MAX_FRAMES = 300  # one taught sign: at most ~10 s of frames
 _FLUENT_MIN_CONFIDENCE = 0.5  # continuous reader: say a word at this certainty or more
 _FLUENT_SHAPE_STILL_SECONDS = 0.6  # fluent mode: hands still this long before a hand shape counts
+# HELLO as most people make it: an open palm held up, still.  The moving-sign model knows HELLO too,
+# so an open hand is normally left to it (many signs start with an open hand); a palm raised above
+# the shoulders and held still this long is a greeting, not the start of another sign.
+_HELLO_HOLD_SECONDS = 1.0
+
+
+def _hand_raised(raw: np.ndarray) -> bool:
+    """A visible hand's palm is above the shoulder line (True when the shoulders aren't seen)."""
+    v = np.asarray(raw, dtype=np.float32)
+    shoulders = v[141:147].reshape(2, 3)  # pose points 11 and 12 (Echo's points 47 and 48)
+    if not np.all(np.any(shoulders[:, :2] != 0, axis=1)):
+        return True
+    line = float(shoulders[:, 1].mean())
+    for start in (0, 63):
+        hand = v[start : start + 63].reshape(21, 3)
+        if np.any(hand[:, :2] != 0) and float(hand[[0, 5, 9, 13, 17], 1].mean()) < line:
+            return True
+    return False
 
 
 def _vocab_key(word: str) -> str:
@@ -1230,7 +1248,14 @@ class TranslationSession:
                 # A word the moving-sign model knows is left to it: that model
                 # sees the whole sign, a still shape is only its first moment
                 # (THANK YOU starts as the open hand that would read HELLO).
-                if sign and sign not in HELD_SIGNS and self._moving_vocab and _vocab_key(sign) in self._moving_vocab:
+                held_hello = sign == "hello" and _hand_raised(raw_landmarks)
+                if (
+                    sign
+                    and sign not in HELD_SIGNS
+                    and not held_hello
+                    and self._moving_vocab
+                    and _vocab_key(sign) in self._moving_vocab
+                ):
                     sign = None
                 # Hand shapes count only while the hand is still: a shape
                 # passed through mid-movement is part of a moving sign.
@@ -1244,6 +1269,13 @@ class TranslationSession:
                 if reader is not None and (now - self._moved_at < _FLUENT_SHAPE_STILL_SECONDS or reader.spelling):
                     sign = None
                 stable = self._update_hold(sign, now)
+                if (
+                    stable == "hello"
+                    and self._moving_vocab
+                    and "hello" in self._moving_vocab
+                    and now - self._candidate_since < _HELLO_HOLD_SECONDS
+                ):
+                    stable = None  # a raised open palm: HELLO only once it has been held a moment
                 if stable and not self._static_blocked:
                     result["prediction"] = stable
                     result["confidence"] = round(confidence, 4)
