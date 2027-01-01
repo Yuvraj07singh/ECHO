@@ -2,13 +2,17 @@ name: Keep demo awake
 
 # Render's free plan stops a service after 15 minutes without traffic, and the next visitor then waits
 # half a minute or more while it starts. The server keeps itself awake (echo/api/keepawake.py); this
-# is the backup that wakes it if it ever stops. GitHub runs a 10-minute schedule only every few hours,
-# which is why the server does the work. One always-on service uses at most 744 of the 750 free
-# instance-hours in a month.
+# is the backup that wakes it if it ever stops, and wakes it in the morning. GitHub runs a 10-minute
+# schedule only every few hours, which is why the server does the work.
+#
+# Daytime only: 07:00 to midnight India time (01:30-18:30 UTC). Awake around the clock, the service
+# used up Render's 750 free instance-hours a month and was stopped until the month turned.
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "30-50/10 1 * * *"
+    - cron: "*/10 2-17 * * *"
+    - cron: "0-20/10 18 * * *"
   workflow_dispatch:
 
 permissions: {}

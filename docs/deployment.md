@@ -43,10 +43,16 @@ visitors for rate limiting.
 Render's free plan stops a service after 15 minutes without a request, and the next visitor waits
 half a minute or more while it starts. The server therefore requests its own health page every 10
 minutes (`echo/api/keepawake.py`), at the public address Render gives it in `RENDER_EXTERNAL_URL`.
-The request goes out and back in through Render's front door, so it counts as a visit. One always-on
-service uses at most 744 of the 750 free instance-hours in a month. `ECHO_KEEP_AWAKE=0` turns this
-off. The *Keep demo awake* workflow is a backup that wakes the service if it ever stops; GitHub runs
-its 10-minute schedule only every few hours, so it can't keep the service up alone.
+The request goes out and back in through Render's front door, so it counts as a visit.
+
+It does this only in the daytime: 07:00 to midnight India time, about 530 of the 750 free
+instance-hours a month. Awake around the clock, one service needs 744 hours in a 31-day month, and
+deploys (the old and new copies overlap for a while) used up the rest: in December 2026 Render
+stopped the site until the month turned. At night the service sleeps and the first visitor waits for
+it to start. `ECHO_KEEP_AWAKE_HOURS` (for example `8-23`, or `0-24` for always) and
+`ECHO_KEEP_AWAKE_UTC_OFFSET` change the window; `ECHO_KEEP_AWAKE=0` turns keeping awake off. The
+*Keep demo awake* workflow wakes the service in the morning and is a backup during the day; GitHub
+runs its 10-minute schedule only every few hours, so it can't keep the service up alone.
 
 ### AWS (EC2 behind CloudFront)
 

@@ -30,6 +30,8 @@ Environment overrides (take precedence over ``config.yaml``)::
     ECHO_DAILY_MINUTES        live-session minutes for everyone per day (caps a cloud bill)
     ECHO_KEEP_AWAKE           "0" stops the server requesting its own health page every 10 minutes
                               (on where RENDER_EXTERNAL_URL or ECHO_KEEP_AWAKE_URL gives the address)
+    ECHO_KEEP_AWAKE_HOURS     local hours to stay awake, "7-24" by default ("0-24" = always)
+    ECHO_KEEP_AWAKE_UTC_OFFSET  the local time zone in hours from UTC, "5.5" (India) by default
 """
 
 from __future__ import annotations
@@ -295,7 +297,7 @@ async def _lifespan(app: FastAPI):
     awake_url = keep_awake_url()
     if awake_url:
         awake_task = asyncio.create_task(keep_awake(awake_url))
-        logger.info("Keeping the service awake: %s every %d minutes.", awake_url, INTERVAL_SECONDS // 60)
+        logger.info("Keeping the service awake in the daytime: %s every %d minutes.", awake_url, INTERVAL_SECONDS // 60)
 
     yield
 
