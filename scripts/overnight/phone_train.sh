@@ -43,8 +43,10 @@ step asl_phone_ft $GPU scripts/train_sequence.py --dataset asl-big --language as
 step asl_phone_ft_compare $PY scripts/evaluate_phone.py --dataset asl-big --language asl models data/candidates/asl-phone-ft \
   --limit 8000 --json $STATE/asl_phone_ft_compare.json
 
+# One loader worker: with two, a 2027-01-01 run ran out of Windows commit memory (error 1455) in
+# the workers' shared-memory batches at epoch 16.
 step asl_phone_big $GPU scripts/train_sequence.py --dataset asl-big --language asl --epochs 60 --dim 320 --layers 5 \
-  --workers 2 --phone 0.5 --out data/candidates/asl-phone-big/asl_signs.onnx
-step asl_phone_big_compare $PY scripts/evaluate_phone.py --dataset asl-big --language asl models data/candidates/asl-phone-ft \
+  --workers 1 --phone 0.5 --out data/candidates/asl-phone-big/asl_signs.onnx
+step asl_phone_big_compare $PY scripts/evaluate_phone.py --dataset asl-big --language asl models \
   data/candidates/asl-phone-big --limit 8000 --json $STATE/asl_phone_big_compare.json
 say "phone_train finished"
