@@ -3,7 +3,7 @@
 import numpy as np
 
 import scripts.prepare_isl_more as more
-from scripts.fetch_isl_more import word
+from scripts.fetch_isl_more import bridge_word, word
 
 
 def test_dictionary_names_map_to_words_but_not_to_other_meanings():
@@ -46,3 +46,9 @@ def test_a_copy_of_a_test_clip_is_dropped(tmp_path, monkeypatch):
     d = np.load(tmp_path / "isl-dictionaries.npz")
     assert d["labels"].tolist() == ["tea", "cat"]
     assert d["signer"].tolist() == ["isl-gov", "isl-bridge"]
+
+
+def test_bridgeconn_words():
+    assert bridge_word({"transcript": {"text": "Causes 1"}}) == "causes"
+    assert bridge_word({"transcript": {"text": "home"}}) == "house"
+    assert bridge_word({"project": "no transcript"}) is None

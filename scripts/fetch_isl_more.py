@@ -161,6 +161,12 @@ class RemoteFile(io.RawIOBase):
         return self.buf[at : at + n]
 
 
+def bridge_word(meta: dict) -> str | None:
+    """The word a BridgeConn clip shows; 'causes 1' and 'causes 2' are two ways to sign one word."""
+    text = (meta.get("transcript") or {}).get("text") or ""
+    return word(re.sub(r"\s+\d+\s*$", "", text))
+
+
 def bridge_index(shard: int) -> list[dict]:
     """Where each word's video sits inside one of BridgeConn's tar files."""
     saved = OUT / f"bridge-{shard}.json"
@@ -173,12 +179,10 @@ def bridge_index(shard: int) -> list[dict]:
             if m.isfile() and ext == "mp4":
                 clips.setdefault(stem, {}).update(shard=shard, start=m.offset_data, size=m.size)
             elif m.isfile() and ext == "json":
-                meta = json.loads(t.extractfile(m).read())
-                gloss = meta.get("glosses") or meta.get("transcripts")
-                while isinstance(gloss, (list, dict)) and gloss:
-                    gloss = gloss[0] if isinstance(gloss, list) else next(iter(gloss.values()))
-                clips.setdefault(stem, {})["word"] = word(str(gloss)) if gloss else None
+                clips.setdefault(stem, {})["word"] = bridge_word(json.loads(t.extractfile(m).read()))
     found = [c for c in clips.values() if c.get("word") and "start" in c]
+    if not found:
+        raise RuntimeError(f"no words found in BridgeConn file {shard}: has its layout changed?")
     saved.write_text(json.dumps(found), encoding="utf-8")
     print(f"  bridgeconn file {shard}: {len(found)} words", flush=True)
     return found
