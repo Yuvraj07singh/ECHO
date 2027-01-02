@@ -121,6 +121,8 @@ All notable changes to Echo are documented in this file. The format follows
 
 - Every WebSocket on a public server requires an `Origin` header from Echo's own pages; before,
   only the translation socket did.
+- Dependencies updated: FastAPI 0.168.4, Uvicorn 0.58.0, python-multipart 0.0.37, PyYAML 6.0.5,
+  Anthropic SDK 2.24.0; CI uses actions/checkout and actions/setup-python v7.
 
 ## [0.6.0] - 2026-12-25
 
