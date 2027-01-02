@@ -73,6 +73,9 @@ def main() -> int:
     use_face = use_face.pop()
     frames, offsets, labels, split, aspect = load(args.dataset)
     test = np.where(split == "test")[0] if args.split == "test" else np.arange(len(labels))
+    repeats = ROOT / f"data/datasets/{args.dataset}.repeats.npy"  # prepare_isl_more.py repeats
+    if repeats.exists():  # recordings that are also in a training set would flatter the models
+        test = np.setdiff1d(test, np.load(repeats))
     if args.limit and len(test) > args.limit:
         test = np.sort(np.random.default_rng(0).choice(test, args.limit, replace=False))
 

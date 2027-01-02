@@ -10,6 +10,8 @@ import numpy as np
 import pytest
 
 from echo.pipeline.letters import LETTER_FEATURE_DIM, LettersModel, hands_from_frame, mirror, two_hand_features
+from echo.pipeline.sequence import load_word_prior, word_weights
+from echo.pipeline.spelling import read_spelled, word_like
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -56,6 +58,63 @@ def test_spell_reads_held_letters_in_order(monkeypatch):
     assert m.spell(np.zeros((len(idx), 189), np.float32), 0.75) == ("RVA", pytest.approx(0.9))
     monkeypatch.setattr(m, "track", lambda frames, aspect: (np.full(20, -1), np.zeros(20, np.float32)))
     assert m.spell(np.zeros((20, 189), np.float32), 0.75) is None
+
+
+class _Held:
+    """A held-letter reader that saw ``word`` held, filling ``share`` of the time."""
+
+    labels = list("abcdefghijklmnopqrstuvwxyz")
+
+    def __init__(self, word, share):
+        self.probs = np.full((len(word), 26), 0.1 / 25, np.float32)
+        self.probs[np.arange(len(word)), [self.labels.index(c) for c in word]] = 0.9
+        self.share = share
+
+    def held(self, frames, aspect):
+        return self.probs, self.share
+
+
+class _Flowing:
+    lm = None
+
+    def read(self, frames, aspect, use_lm=True, letters_only=False):
+        assert letters_only and len(frames) <= 330
+        return "flow", 0.8
+
+
+def test_spell_mode_reads_held_letters_and_flowing_ones():
+    frames = np.zeros((600, 189), np.float32)
+    assert read_spelled(_Flowing(), _Held("cop", 0.7), frames, 0.75, True) == ("COP", pytest.approx(0.9))
+    assert read_spelled(_Flowing(), _Held("cop", 0.7), frames, 0.75, False)[0] == "COP"
+    assert read_spelled(_Flowing(), _Held("c", 0.2), frames, 0.75, True) == ("flow", 0.8)  # mostly moving
+    assert read_spelled(_Flowing(), None, frames, 0.75, True) == ("flow", 0.8)
+    assert read_spelled(None, _Held("", 0.0), frames, 0.75, True) is None
+
+
+def test_only_word_like_spelling_is_said_unasked():
+    for good in ("RAM", "priya sharma", "YUVRAJ"):
+        assert word_like(good), good
+    for bad in ("", "881 2", "320-30", "VKR", "N", "A BCDFGH"):
+        assert not word_like(bad), bad
+
+
+def test_everyday_words_weigh_more(tmp_path):
+    (tmp_path / "word_prior.json").write_text('{"prior": {"hello": 5.3, "napkin": 2.5}}', encoding="utf-8")
+    w = word_weights(["hello", "napkin", "never counted"], load_word_prior(tmp_path))
+    assert w[0] > 1 > w[1] and w[2] == 1
+    assert load_word_prior(tmp_path / "missing") == {}
+
+
+@pytest.mark.parametrize("language", ["asl", "isl"])
+def test_a_hand_seen_for_one_frame_is_no_letter(language):
+    m = LettersModel.load(ROOT / "models", language)
+    if m is None:
+        pytest.skip(f"no {language} letters model")
+    f = np.zeros((1, 189), np.float32)
+    f[0, 63:126] = np.concatenate([_hand(0.5, 0.5), np.zeros((21, 1))], 1).reshape(-1)
+    for n in (1, 2, 3):
+        assert m.spell(np.repeat(f, n, 0), 0.75) is None
+        assert len(m.held(np.repeat(f, n, 0), 0.75)[0]) == 0
 
 
 def test_sentence_words_leave_spelled_names_out():

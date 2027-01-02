@@ -158,18 +158,28 @@
       return a.map((v, i) => 0.5 * (v + b[i]));
     }
 
-    /** (T, 189) -> [letter index or -1 per frame, confidence per frame]. */
+    /** (T, 189) -> [letter index or -1 per frame, confidence per frame, probabilities, hand in view]. */
     track(frames, aspect) {
       const T = frames.length;
       const pts = [];
       const pr = [];
-      for (const f of frames) { const [h, p] = handsFromFrame(f, aspect); pts.push(h); pr.push(p); }
+      // While someone spells, the same frames are read again and again: each is worked out once.
+      if (!this.memo || this.memoAspect !== aspect) { this.memo = new WeakMap(); this.memoAspect = aspect; }
+      const notes = frames.map((f) => {
+        let n = this.memo.get(f);
+        if (!n) { n = { hands: handsFromFrame(f, aspect), prob: null }; this.memo.set(f, n); }
+        return n;
+      });
+      for (const n of notes) { pts.push(n.hands[0]); pr.push(n.hands[1]); }
+      const probs = new Array(T).fill(null);
+      const has = pr.map((p) => p[0] || p[1]);
       const idx = new Array(T).fill(-1);
       const conf = new Float64Array(T);
-      if (!pr.some((p) => p[0] || p[1])) return [idx, conf];
+      if (!has.some(Boolean)) return [idx, conf, probs, has];
       for (let t = 0; t < T; t += 1) {
         if (!(pr[t][0] || pr[t][1])) continue;
-        const prob = this.predictProba(pts[t], pr[t]);
+        const prob = notes[t].prob || (notes[t].prob = this.predictProba(pts[t], pr[t]));
+        probs[t] = prob;
         let k = 0;
         for (let i = 1; i < prob.length; i += 1) if (prob[i] > prob[k]) k = i;
         idx[t] = k;
@@ -186,7 +196,7 @@
       const sm = new Float64Array(T);
       for (let t = 0; t < T; t += 1) sm[t] = ((t > 0 ? move[t - 1] : 0) + move[t] + (t < T - 1 ? move[t + 1] : 0)) / 3;
       for (let t = 0; t < T; t += 1) if (conf[t] < LettersModel.LETTER_ON || sm[t] > LettersModel.STILL) idx[t] = -1;
-      return [idx, conf];
+      return [idx, conf, probs, has];
     }
 
     spellingScore(frames, aspect) {
@@ -197,6 +207,33 @@
     /** Held letters in order -> [TEXT, confidence] or null. */
     spell(frames, aspect) {
       const [idx, conf] = this.track(frames, aspect);
+      const runs = this.runs(idx);
+      if (!runs.length) return null;
+      const confs = runs.map(([, start, end]) => {
+        let s = 0;
+        for (let i = start; i <= end; i += 1) s += conf[i];
+        return s / (end - start + 1);
+      });
+      return [runs.map(([k]) => this.labels[k]).join('').toUpperCase(), confs.reduce((a, b) => a + b, 0) / confs.length];
+    }
+
+    /** Letters held for HELD_RUN frames or more -> [each one's probabilities, share of the hands' time]. */
+    held(frames, aspect) {
+      const [idx, , probs, has] = this.track(frames, aspect);
+      const runs = this.runs(idx, LettersModel.HELD_GAP).filter(([, start, , last]) => last - start + 1 >= LettersModel.HELD_RUN);
+      if (!runs.length) return [[], 0];
+      let time = 0;
+      const means = runs.map(([, start, , last]) => {
+        const mean = new Array(this.labels.length).fill(0);
+        for (let i = start; i <= last; i += 1) if (probs[i]) for (let k = 0; k < mean.length; k += 1) mean[k] += probs[i][k];
+        time += last - start + 1;
+        return mean.map((v) => v / (last - start + 1));
+      });
+      return [means, time / Math.max(1, has.filter(Boolean).length)];
+    }
+
+    /** Per-frame letters -> [letter, first frame, end of its first stretch, last frame] for each hold. */
+    runs(idx, gap = 4) {
       const sm = idx.slice();
       for (let t = 0; t < idx.length; t += 1) {
         const w = idx.slice(Math.max(0, t - 2), t + 3).filter((k) => k >= 0);
@@ -208,31 +245,26 @@
         for (const k of [...counts.keys()].sort((a, b) => a - b)) if (counts.get(k) > bestN) { best = k; bestN = counts.get(k); }
         sm[t] = idx[t] >= 0 || bestN >= 3 ? best : -1;
       }
-      const letters = [];
-      const confs = [];
+      const runs = [];
       let t = 0;
       while (t < sm.length) {
         const k = sm[t];
         let end = t;
         while (end + 1 < sm.length && sm[end + 1] === k) end += 1;
         if (k >= 0 && end - t + 1 >= LettersModel.MIN_RUN) {
-          const last = letters[letters.length - 1];
-          if (last && last[0] === k && t - last[1] <= 4) last[1] = end;
-          else {
-            letters.push([k, end]);
-            let s = 0;
-            for (let i = t; i <= end; i += 1) s += conf[i];
-            confs.push(s / (end - t + 1));
-          }
+          const last = runs[runs.length - 1];
+          if (last && last[0] === k && t - last[3] <= gap) last[3] = end;
+          else runs.push([k, t, end, end]);
         }
         t = end + 1;
       }
-      if (!letters.length) return null;
-      return [letters.map(([k]) => this.labels[k]).join('').toUpperCase(), confs.reduce((a, b) => a + b, 0) / confs.length];
+      return runs;
     }
   }
   LettersModel.LETTER_ON = 0.45;
   LettersModel.STILL = 0.12;
+  LettersModel.HELD_GAP = 10;
+  LettersModel.HELD_RUN = 9;
   LettersModel.MIN_RUN = 5;
 
   root.EchoHandshape = { handFeatures, palmScale, loadArrays, HandshapeModel, LettersModel, FEATURE_DIM };

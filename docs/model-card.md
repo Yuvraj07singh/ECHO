@@ -13,6 +13,7 @@ should not be used. It follows the structure proposed in *Model Cards for Model 
 | Continuous readers | `asl_continuous.onnx`, `isl_continuous.onnx` | Signs in a row, without pauses | Convolution and Transformer encoder, CTC loss |
 | ASL fingerspelling reader | `asl_spelling.onnx`, `asl_spelling_lm.json` | Fingerspelled letters | CTC model with a 6-gram character language model and beam search |
 | ISL letters | `isl_letters.npz` | Static, mostly two-handed ISL letters | Multilayer perceptron |
+| ASL held letters | `asl_letters.npz` | ASL letters a learner holds one by one | Multilayer perceptron |
 | Hand shapes | `handshape.npz` | Static hand shapes (numbers, common gestures) | Multilayer perceptron |
 | ISL dictionary | `isl_dictionary.npz` | One-shot suggestions across 4,758 ISL words | Nearest neighbour over sign-model embeddings |
 
@@ -50,6 +51,9 @@ should not be used. It follows the structure proposed in *Model Cards for Model 
 | ISL | INCLUDE (AI4Bharat, IIT Madras) | Isolated signs | CC BY 4.0 |
 | ISL | ISL-CSLTR | Continuous sentences, 7 signers | CC BY 4.0 |
 | ISL | CISLR (IIT Kanpur) | One example per word: 4,758 words in the dictionary, 267 clips of known words in the sign model | AFL-3.0 |
+| ISL | ISLRTC government dictionary, BridgeConn dictionary | 605 clips of 291 known words | MIT (re-encoded copy), CC BY-SA 4.0 |
+| ISL | ISL-Fingerspelling (WSLP 2025) | Letters cut from 1,308 spelled words | CC BY-NC 4.0, **non-commercial** |
+| ASL | Kaggle alphabet photos (ayuraj, grassknoted; danrasband for testing only) | Held letters | CC0, GPL-2.0, CC0 |
 | ISL | Kaggle alphabet sets (prasadshet, swaptr, biswajit002, eraakash, kartik2112, priyavshah) | Static letters | MIT, CC BY-SA 4.0, ODbL 1.0, CC0 |
 | ISL | iSign | 118,000 sentences (experiments only) | CC BY-NC-SA 4.0, **non-commercial** |
 | ASL | PopSign ASL / Google Isolated Sign Language Recognition | Isolated signs | CC BY 4.0 |
@@ -73,15 +77,27 @@ appear in training. A new model is installed only if it beats the live model on 
 
 | Language | Task | Test set | Result |
 |---|---|---|---|
-| ISL | Isolated signs (314) | INCLUDE test clips (some signers also appear in training) | 98.8% top-1; 97.8% as a phone held close sees them |
-| ISL | Isolated signs, another dataset | 441 CISLR clips of known words (signers not labelled, so some may also appear in training; the clips also helped pick the training epoch) | 43.8% top-1 (31.3% before CISLR clips joined the training) |
+| ISL | Isolated signs (314) | INCLUDE test clips (some signers also appear in training) | 98.3% top-1; 97.4% as a phone held close sees them |
+| ISL | Isolated signs, another dataset | 218 CISLR clips of known words that are in no training set (signers not labelled, so some may also appear in training; the clips also helped pick the training epoch) | 39.9% top-1 (31.2% before the two dictionaries joined the training) |
 | ISL | Continuous, real signing | 200 ISL-CSLTR videos of unseen signers | 36% of known words recovered; 47% precision |
 | ISL | Continuous, stitched sentences | 300 sentences of unseen signers | 80% of sentences fully correct |
 | ISL | One-shot dictionary (4,758 words) | CISLR one-shot test | 18% top-1 (published baseline 16.8%) |
 | ASL | Isolated signs (2,930) | 26,601 test clips | 70.0% top-1, 88.0% top-5; 66.0% as a phone sees them |
 | ASL | Continuous, stitched sentences | 300 sentences of unseen signers | 13% fully correct; 82% precision |
 | ASL | Fingerspelling | 800 phrases from 9 unseen signers | 61.3% of characters; 16.4% of phrases exact (59.1%; 13.5% before the added phrases) |
+| ASL | Letters held still | 11,246 letters of the 9 unseen signers; 770 photos of other people | 90.7%; 91.3% |
+| ISL | Letters in real spelling | One unseen signer of ISL-Fingerspelling | 84.6% (46.7% before real spelling joined the training) |
 | Both | Static hand shapes | 169,093 hands of 4,104 unseen people (HaGRID) | 99.2% |
+
+**A correction.** Until 3 January 2027 the CISLR figure here was 43.8% on 441 clips. About half of
+those clips turned out to be recordings that are also in a training set, trimmed differently, so the
+figure was too high: the same model gets 31.2% on the clips that are not.
+`scripts/prepare_isl_more.py repeats` now finds them and `scripts/evaluate_phone.py` leaves them out.
+
+**Everyday words.** When a clip could be several signs, words said often count for more
+(`scripts/build_word_prior.py`; counts from FrequencyWords, OpenSubtitles 2018, CC BY-SA 4.0). On
+2,478 ASL test clips weighted by how often each word is said, 49.6% are said right and 13.5% wrong,
+against 48.7% and 14.6% before. Rare words are a little more often left unsaid.
 
 **The browser build** (the public demo) runs the same models with 8-bit weights
 (`scripts/quantize_model.py`: int8 with one scale per block of 32 numbers, turned back into float32

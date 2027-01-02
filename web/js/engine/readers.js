@@ -182,6 +182,43 @@
     return !(letters.length >= 2 && new Set(letters).size === 1);
   }
 
+  /** Could this be a spelled word or name?  Asked of spelling nobody announced (Spell mode is off). */
+  function wordLike(text) {
+    const words = text.toUpperCase().split(/\s+/).filter(Boolean);
+    return words.length > 0 && words.every((w) => /^\p{L}{2,}$/u.test(w) && /[AEIOUY]/.test(w) && !/[^AEIOUY]{5}/.test(w));
+  }
+
+  const HELD_SHARE = 0.45;
+  const HELD_CONTEXT = 0.3;
+  const FLOWING_FRAMES = 330;
+
+  /** Spell mode's reading: letters held one by one, or flowing spelling (see read_spelled in spelling.py). */
+  async function readSpelled(model, letters, frames, aspect, live) {
+    if (letters) {
+      const [probs, share] = letters.held(frames, aspect);
+      if (probs.length && share >= HELD_SHARE) {
+        const best = probs.map((p) => p.reduce((b, v, k) => (v > p[b] ? k : b), 0));
+        const text = best.map((k) => letters.labels[k]).join('');
+        const conf = probs.reduce((s, p, i) => s + p[best[i]], 0) / probs.length;
+        if (live || best.length < 2 || !model || !model.lm) return [text.toUpperCase(), conf];
+        const chars = model.chars.map((c) => c.toLowerCase());
+        const low = Math.log(1e-4);
+        const logp = [];
+        for (const p of probs) {
+          const gap = new Array(chars.length + 1).fill(low);
+          gap[0] = 0;
+          const row = new Array(chars.length + 1).fill(low);
+          letters.labels.forEach((label, k) => { row[1 + chars.indexOf(label)] = Math.log(Math.max(p[k], 1e-4)); });
+          logp.push(gap, row);
+        }
+        const [ids] = beamDecode(logp, model.chars, model.lm, HELD_CONTEXT, model.lmBeta, model.lmBeam);
+        const fixed = ids.map((i) => model.chars[i]).join('');
+        return [(fixed.length === text.length ? fixed : text).toUpperCase(), conf];
+      }
+    }
+    return model ? model.read(frames.slice(-FLOWING_FRAMES), aspect, !live, true) : null;
+  }
+
   /** The ASL fingerspelling reader (CTC over characters). */
   class SpellingModel extends OnnxModel {
     get chars() { return this.meta.chars; }
@@ -400,6 +437,6 @@
   });
 
   root.EchoReaders = {
-    OnnxModel, SequenceModel, SpellingModel, ContinuousModel, ContinuousReader, NGramLM, beamDecode, plausibleSpelling, roundHalfEven,
+    OnnxModel, SequenceModel, SpellingModel, ContinuousModel, ContinuousReader, NGramLM, beamDecode, plausibleSpelling, readSpelled, wordLike, roundHalfEven,
   };
 })(typeof self !== 'undefined' ? self : this);

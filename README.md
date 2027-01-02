@@ -53,10 +53,12 @@ with an ordinary webcam is lower, especially for continuous signing. See the
 
 | Language | Task | Result |
 |---|---|---|
-| ISL | Isolated signs (314) | 98.8% top-1 on INCLUDE; 43.8% on clips from another dataset (CISLR) |
+| ISL | Isolated signs (314) | 98.3% top-1 on INCLUDE; 39.9% on clips from another dataset (CISLR) |
 | ISL | Continuous signing, real videos of unseen signers | 36% of words recovered; 47% precision |
 | ASL | Isolated signs (2,930) | 69.7% top-1, 87.7% top-5 |
 | ASL | Fingerspelling, unseen signers | 61% character accuracy |
+| ASL | Letters held still, unseen people | 91% |
+| ISL | Letters in real spelling, an unseen signer | 85% |
 | Both | Static hand shapes, 4,104 unseen people | 99.2% |
 
 ## Architecture
@@ -197,5 +199,6 @@ The full list of datasets and licences is in the [model card](docs/model-card.md
 ## Acknowledgements
 
 Echo is built on the work of the Deaf signers and researchers behind INCLUDE, ISL-CSLTR, CISLR,
-PopSign ASL, the Google ASL Fingerspelling dataset, ASL Citizen, WLASL and HaGRID, and on MediaPipe,
+the ISLRTC and BridgeConn dictionaries, ISL-Fingerspelling, PopSign ASL, the Google ASL Fingerspelling
+dataset, ASL Citizen, WLASL and HaGRID, and on FrequencyWords (OpenSubtitles 2018), MediaPipe,
 ONNX Runtime, PyTorch and FastAPI.

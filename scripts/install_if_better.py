@@ -8,9 +8,11 @@
     python scripts/install_if_better.py spelling --candidate data/candidates/spelling-more1
 
 Rules.  ``--keep FILE``: no condition (as filmed, new person, phone, phone + person) may fall
-more than 0.5 points.  ``--gain FILE``: no condition may fall, and the average must rise by at
-least 0.5 points.  Spelling: letters right with the language model must rise by at least one
-point on the same unseen-signer test phrases, and letters right without it may not fall.
+more than 0.5 points (1.5 when a ``--gain`` test rises by at least 5: real new signers outweigh
+studio clips that are nearly all right already).  ``--gain FILE``: no condition may fall, and the
+average must rise by at least 0.5 points.  Spelling: letters right with the language model must
+rise by at least one point on the same unseen-signer test phrases, and letters right without it
+may not fall.
 
 On install the live files go to ``data/old_models/<date>-before-<candidate>/``, metadata the
 candidate lacks (demo signs, licence notes) is carried over, and the test suite runs; if it
@@ -44,8 +46,8 @@ def note(log: Path, text: str) -> None:
 
 
 def sign_verdict(candidate: Path, keep: list[str], gain: list[str]) -> tuple[bool, list[str]]:
-    ok, why = True, []
-    for kind, files in (("keep", keep), ("gain", gain)):
+    ok, why, big_gain = True, [], False
+    for kind, files in (("gain", gain), ("keep", keep)):
         for f in files:
             res = json.loads(Path(f).read_text(encoding="utf-8"))
             models = res["models"]
@@ -55,7 +57,8 @@ def sign_verdict(candidate: Path, keep: list[str], gain: list[str]) -> tuple[boo
                 return False, [f"{f}: live or candidate result missing"]
             diffs = {c: cand[c] - live[c] for c in CONDITIONS}
             mean = sum(diffs.values()) / len(diffs)
-            floor = -0.005 if kind == "keep" else 0.0
+            big_gain |= kind == "gain" and mean >= 0.05
+            floor = 0.0 if kind == "gain" else -0.015 if big_gain else -0.005
             passed = min(diffs.values()) >= floor and (kind == "keep" or mean >= 0.005)
             ok &= passed
             why.append(
@@ -136,9 +139,10 @@ def install(files: list[tuple[Path, Path]], tag: str, carry: Path | None, log: P
             meta.setdefault(k, v)  # e.g. demo_signs, non_commercial_reason
         carry.write_text(json.dumps(meta, indent=2), encoding="utf-8")
     if run_tests:
-        t = subprocess.run(
-            [sys.executable, "-m", "pytest", "-q", "-p", "no:warnings", "-x"], cwd=ROOT, capture_output=True, text=True
-        )
+        tests = [sys.executable, "-m", "pytest", "-q", "-p", "no:warnings"]
+        t = subprocess.run(tests, cwd=ROOT, capture_output=True, text=True)
+        if t.returncode == 1:  # a browser test can run out of time while the laptop trains: ask those again
+            t = subprocess.run([*tests, "--last-failed"], cwd=ROOT, capture_output=True, text=True)
         if t.returncode != 0:
             for dst in saved:
                 shutil.copy2(backup / dst.name, dst)

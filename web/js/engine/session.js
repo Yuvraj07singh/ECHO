@@ -20,23 +20,26 @@
   const HOLD_SECONDS = 0.4;
   const MIN_COMMIT_CONFIDENCE = 0.7;
   const REARM_IDLE_SECONDS = 0.8;
-  const SEQ_MIN_CONFIDENCE = 0.55;
-  const SEQ_MIN_MARGIN = 0.2;
-  const SEQ_SURE_CONFIDENCE = 0.8;
+  const SEQ_MIN_CONFIDENCE = 0.6;
+  const SEQ_MIN_MARGIN = 0.25;
+  const SEQ_SURE_CONFIDENCE = 0.7;
   const SEQ_SURE_MARGIN = 0.3;
-  const SEQ_JOIN_SECONDS = 0.8;
+  const SEQ_JOIN_SECONDS = 0.5;
   const SPAN_MIN_CONFIDENCE = 0.7;
   const SPAN_MIN_MARGIN = 0.35;
   const SPAN_MAX_FRAMES = 150;
   const SPAN_MIN_FRAMES = 10;
   const SPELL_MAX_FRAMES = 330;
   const SPELL_LIVE_EVERY = 8;
+  const SPELL_MODE_MAX_FRAMES = 1200;
   const SPELL_LIVE_MIN_FRAMES = 12;
   const SPELL_MODE_MIN_CONFIDENCE = 0.3;
   const SPELL_MODE_END_ABSENT = 15;
   const SPELL_MIN_CONFIDENCE = 0.45;
   const LETTERS_MIN_CONFIDENCE = 0.7;
   const SPELL_UNFLAGGED_CONFIDENCE = 0.7;
+  const WORD_WEIGHT = 0.25; // see word_weights in echo/pipeline/sequence.py
+  const USUAL = 4.5;
   const REPEAT_SECONDS = 2.0;
   const HANDS_DOWN_FRAMES = 10;
   const PERSONAL_SIMILARITY = 0.8;
@@ -396,10 +399,10 @@
       this.spanSaid = false;
       this.spelling = false;
       if (span.length < SPAN_MIN_FRAMES || this.piece !== null) return null;
-      if (spelling) return this.readSpelling(span, aspect, SPELL_MIN_CONFIDENCE, 1);
+      if (spelling) return this.readSpelling(span, aspect, SPELL_MIN_CONFIDENCE, 2);
       if (said) return null;
       let hit = await this.classifyClip(span, aspect, false, [SPAN_MIN_CONFIDENCE, SPAN_MIN_MARGIN]);
-      if (hit === null && !this.spelling) hit = await this.readSpelling(span, aspect, SPELL_UNFLAGGED_CONFIDENCE, 2);
+      if (hit === null && !this.spelling) hit = await this.readSpelling(span, aspect, SPELL_UNFLAGGED_CONFIDENCE, 3);
       this.spelling = false;
       return hit;
     }
@@ -416,7 +419,7 @@
       this.lastClipLen = clip.length;
       const feats = F.clipFeatures(clip, aspect, model.useFace);
       if (!feats) return null;
-      const [prob, emb] = await model.predict(feats);
+      const [raw, emb] = await model.predict(feats);
       const needMine = PERSONAL_SIMILARITY + (sure ? PERSONAL_SURE_EXTRA : 0);
       this.lastClipEmb = emb;
       this.lastClipLang = this.language;
@@ -426,6 +429,7 @@
         this.lastClipTopK = topK;
         return [mine.label, mine.similarity, topK];
       }
+      const prob = this.weigh(model, raw);
       const order = Array.from(prob.keys()).sort((a, b) => prob[b] - prob[a]);
       if (model.labels[order[0]] === F.SPELLING_LABEL) {
         if (prob[order[0]] >= 0.4 && this.models.spelling(this.language)) this.spelling = true;
@@ -439,6 +443,19 @@
       const bar = need || (sure ? [SEQ_SURE_CONFIDENCE, SEQ_SURE_MARGIN] : [SEQ_MIN_CONFIDENCE, SEQ_MIN_MARGIN]);
       if (top < bar[0] || top - second < bar[1]) return null;
       return [model.labels[order[0]], top, topK];
+    }
+
+    /** Words people say often count for more (models/word_prior.json). */
+    weigh(model, prob) {
+      const prior = this.models.wordPrior && this.models.wordPrior();
+      if (!prior) return prob;
+      if (!model.wordWeights || model.wordWeightsOf !== prior) {
+        model.wordWeights = model.labels.map((w) => 10 ** (WORD_WEIGHT * ((Object.hasOwn(prior, w) ? prior[w] : USUAL) - USUAL)));
+        model.wordWeightsOf = prior;
+      }
+      const out = prob.map((v, i) => v * model.wordWeights[i]);
+      const sum = out.reduce((a, b) => a + b, 0);
+      return out.map((v) => v / sum);
     }
 
     updateHold(sign, now) {
@@ -462,8 +479,8 @@
     // ------------------------------------------------------------------ fingerspelling
     spellReader() {
       const model = this.models.spelling(this.language);
-      if (model) return (frames, aspect, live) => model.read(frames, aspect, !live, true);
       const letters = this.models.letters(this.language);
+      if (model) return (frames, aspect, live) => R.readSpelled(model, letters, frames, aspect, live);
       if (letters) return async (frames, aspect) => letters.spell(frames, aspect);
       return null;
     }
@@ -471,11 +488,11 @@
     async readSpelling(clip, aspect, need, minChars) {
       const model = this.models.spelling(this.language);
       if (!model) return null;
-      const read = await model.read(clip, aspect);
+      const read = await model.read(clip, aspect, true, true); // letters only: see _read_spelling
       if (!read) return null;
       const text = read[0].trim();
       const conf = read[1];
-      if (text.replace(/ /g, '').length < minChars || conf < need || !R.plausibleSpelling(text)) return null;
+      if (text.replace(/ /g, '').length < minChars || conf < need || !R.plausibleSpelling(text) || !R.wordLike(text)) return null;
       this.hitKind = 'spelled';
       this.lastClipLen = clip.length;
       return [text, conf, [{ label: text, confidence: r4(conf) }]];
@@ -487,9 +504,9 @@
         result.landmarks_found = true;
         this.spellAbsent = 0;
         this.spellBuf.push(raw);
-        if (this.spellBuf.length > SPELL_MAX_FRAMES) { this.spellBuf = this.spellBuf.slice(-SPELL_MAX_FRAMES); this.spellReadAt = 0; }
+        if (this.spellBuf.length > SPELL_MODE_MAX_FRAMES) { this.spellBuf = this.spellBuf.slice(-SPELL_MODE_MAX_FRAMES); this.spellReadAt = 0; }
         const n = this.spellBuf.length;
-        if (reader && n >= SPELL_LIVE_MIN_FRAMES && n - this.spellReadAt >= Math.max(SPELL_LIVE_EVERY, Math.floor(n / 20))) {
+        if (reader && n >= SPELL_LIVE_MIN_FRAMES && n - this.spellReadAt >= Math.max(SPELL_LIVE_EVERY, Math.floor(n / 40))) {
           this.spellReadAt = n;
           const read = await reader(this.spellBuf, aspect, true);
           if (read) result.spelling = { text: read[0].trim(), final: false };
@@ -538,8 +555,8 @@
             return (await seq.predict(feats))[0][spellIdx];
           };
           read = async (frames, aspect) => {
-            const got = await spelling.read(frames, aspect);
-            if (!got || got[0].replace(/ /g, '').length < 2 || got[1] < SPELL_MIN_CONFIDENCE) return null;
+            const got = await spelling.read(frames, aspect, true, true);
+            if (!got || got[1] < SPELL_MIN_CONFIDENCE || !R.wordLike(got[0])) return null;
             return got;
           };
         } else if (letters) {

@@ -105,7 +105,8 @@ class _StubSpeller:
     def __init__(self, text, conf):
         self.text, self.conf = text, conf
 
-    def read(self, frames, aspect):
+    def read(self, frames, aspect, use_lm=True, letters_only=False):
+        assert letters_only  # digits are for nobody who didn't ask to spell
         return self.text, self.conf
 
 
@@ -124,11 +125,14 @@ def test_spelled_name_is_read_when_the_hands_drop():
 
         # No reader for the language: nothing is guessed.
         assert stream() is None
-        # An unflagged stretch must be clear, and at least two letters.
+        # An unflagged stretch must be clear, and at least three letters that could be a word.
         pipeline._spelling_models["asl"] = _StubSpeller("ram", 0.5)
         assert stream() is None
         pipeline._spelling_models["asl"] = _StubSpeller("ram", 0.9)
         assert stream()[0] == "ram" and s._hit_kind == "spelled"
+        for noise in ("vkr", "ra"):  # what a resting hand reads as
+            pipeline._spelling_models["asl"] = _StubSpeller(noise, 0.9)
+            assert stream() is None, noise
         # Flagged by the sign model as spelling: a lower bar applies.
         s._hit_kind = "sign"
         pipeline._spelling_models["asl"] = _StubSpeller("ram", 0.5)
@@ -168,6 +172,7 @@ def test_spell_mode_shows_letters_as_they_come_then_says_the_word():
         s = pipeline.create_session(language="asl")
         speller = _GrowingSpeller("yuvraj")
         pipeline._spelling_models["asl"] = speller
+        pipeline._letters_models.pop("asl", None)  # the hand below is held still, like a letter
         s.update_settings(spell=True)
         hand = _vec(right=_real_hand("ily"))
         empty = np.zeros(189, dtype=np.float32)

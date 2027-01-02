@@ -128,7 +128,7 @@ def browser():
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         port_file = Path(profile) / "DevToolsActivePort"
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + 90  # slow to start while the laptop trains
         while not port_file.exists() and time.monotonic() < deadline:
             time.sleep(0.1)
         port = int(port_file.read_text().splitlines()[0])
@@ -188,6 +188,15 @@ def _value(browser, expression):
     return browser.call("Runtime.evaluate", expression=expression, returnByValue=True)["result"].get("value")
 
 
+# Pixels between the last thing on the page and the navigation bar.
+_ROOM_AT_END = """(() => {
+  const inFlow = [...document.querySelector('main').children].filter(
+    (e) => e.offsetHeight && !['fixed', 'absolute'].includes(getComputedStyle(e).position));
+  const end = Math.max(...inFlow.map((e) => e.getBoundingClientRect().bottom));
+  return Math.round(document.querySelector('.tabbar').getBoundingClientRect().top - end);
+})()"""
+
+
 @pytest.mark.parametrize("path", ["/talk", "/translator", "/signs", "/status"])
 def test_phone_page_scrolls_and_its_end_clears_the_navigation_bar(server, browser, path):
     """A page locked to the screen's height hides its end for good when the browser's bars cover it."""
@@ -198,31 +207,41 @@ def test_phone_page_scrolls_and_its_end_clears_the_navigation_bar(server, browse
     browser.drain(1.5)
     assert _value(browser, "document.documentElement.scrollHeight - innerHeight") > 20, "the page must scroll"
     assert _value(browser, "getComputedStyle(document.body).overflowY") != "hidden"
-    for _ in range(3):  # lists that load late make the page longer
+    free = None
+    for _ in range(12):  # lists that load late make the page longer
         _value(browser, "scrollTo({top: 1e6, behavior: 'instant'})")
         browser.drain(0.5)
-    free = _value(
-        browser,
-        """(() => {
-          const inFlow = [...document.querySelector('main').children].filter(
-            (e) => e.offsetHeight && !['fixed', 'absolute'].includes(getComputedStyle(e).position));
-          const end = Math.max(...inFlow.map((e) => e.getBoundingClientRect().bottom));
-          return document.querySelector('.tabbar').getBoundingClientRect().top - end;
-        })()""",
-    )
+        last, free = free, _value(browser, _ROOM_AT_END)
+        if last == free and free >= 0:
+            break
     assert free >= 0, f"the end of {path} is {-free:.0f}px under the navigation bar"
+
+
+def _until(browser, expression, seconds=20.0):
+    """Wait for something to become true on the page (a busy machine can take a while)."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if _value(browser, expression) is True:
+            return
+        browser.drain(0.2)
+    raise AssertionError(f"still not true after {seconds:.0f}s: {expression}")
 
 
 def test_phone_menu_left_open_does_not_freeze_the_page(server, browser):
     browser.call("Emulation.setDeviceMetricsOverride", width=393, height=640, deviceScaleFactor=1, mobile=True)
     browser.call("Page.navigate", url=server + "/signs")
-    browser.drain(1.5)
-    _value(browser, "document.querySelector('[data-sheet-open=more-sheet]').click()")
-    browser.drain(0.5)
-    assert _value(browser, "document.body.classList.contains('sheet-open')") is True
+    button = "document.querySelector('[data-sheet-open=more-sheet]')"
+    _until(browser, f"location.pathname === '/signs' && document.readyState === 'complete' && !!{button}")
+    _value(browser, f"{button}.click()")
+    _until(browser, "document.body.classList.contains('sheet-open')")
     _value(browser, "document.querySelector('.more-sheet a[href=\"/about\"]').click()")
-    browser.drain(1.5)
+    _until(browser, "location.pathname === '/about' && document.readyState === 'complete'")
     _value(browser, "history.back()")
-    browser.drain(1.5)
-    assert _value(browser, "location.pathname") == "/signs"
+    _until(browser, "location.pathname === '/signs' && document.readyState === 'complete'")
+    _until(browser, "!document.body.classList.contains('sheet-open')")
+    # A phone short of memory loads the page again instead: that must not open a sign nobody picked.
+    _until(browser, "!!document.querySelector('.sign-chip[aria-pressed=true]')")
+    _value(browser, "location.reload()")
+    browser.drain(0.5)
+    _until(browser, "document.readyState === 'complete' && !!document.querySelector('.sign-chip[aria-pressed=true]')")
     assert _value(browser, "document.body.classList.contains('sheet-open')") is False

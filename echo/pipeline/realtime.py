@@ -41,8 +41,15 @@ from echo.pipeline.gesture_recognizer import DEFAULT_ASPECT, HELD_SIGNS, SignGes
 from echo.pipeline.letters import LettersModel
 from echo.pipeline.personal import EMBED_DIM, PersonalSigns, SessionSigns, clean_label, cut_signs, model_key
 from echo.pipeline.sentences import SentenceBuilder
-from echo.pipeline.sequence import SPELLING_LABEL, SequenceModel, SignSegmenter, clip_features
-from echo.pipeline.spelling import SpellingModel, plausible_spelling
+from echo.pipeline.sequence import (
+    SPELLING_LABEL,
+    SequenceModel,
+    SignSegmenter,
+    clip_features,
+    load_word_prior,
+    word_weights,
+)
+from echo.pipeline.spelling import SpellingModel, plausible_spelling, read_spelled, word_like
 
 logger = logging.getLogger(__name__)
 
@@ -134,16 +141,16 @@ _MIN_COMMIT_CONFIDENCE = 0.7
 # this long without any sign (hand relaxed between repetitions).
 _REARM_IDLE_SECONDS = 0.8
 # Moving signs (sequence model): minimum confidence and lead over the runner-up.
-_SEQ_MIN_CONFIDENCE = 0.55
-_SEQ_MIN_MARGIN = 0.2
+_SEQ_MIN_CONFIDENCE = 0.6
+_SEQ_MIN_MARGIN = 0.25
 # Many signs contain a short hold, so the live stream can cut one sign into
 # pieces.  A piece is said at once only when the model is this sure of it;
 # otherwise it waits this long for the rest of the sign and the pieces are
 # read together.  A piece that continues an already-spoken sign is not
 # spoken again.
-_SEQ_SURE_CONFIDENCE = 0.8
+_SEQ_SURE_CONFIDENCE = 0.7
 _SEQ_SURE_MARGIN = 0.3
-_SEQ_JOIN_SECONDS = 0.8
+_SEQ_JOIN_SECONDS = 0.5
 # When the hands drop and nothing was said since they came up, everything in
 # between is read as one sign — with a higher bar, since it may be nothing.
 _SPAN_MIN_CONFIDENCE = 0.7
@@ -156,6 +163,7 @@ _SPELL_MAX_FRAMES = 330
 # Spell mode (the visitor turned on "Spell"): letters read so far are sent while the hands are
 # up, every few frames; the final word is read (with letter context) when they drop.
 _SPELL_LIVE_EVERY = 8
+_SPELL_MODE_MAX_FRAMES = 1200  # 40 s: someone holding each letter takes seconds over it
 _SPELL_LIVE_MIN_FRAMES = 12
 _SPELL_MODE_MIN_CONFIDENCE = 0.3
 # Spelling is deliberate: a word ends when the hands have been down ~0.5 s, not at a few
@@ -163,7 +171,7 @@ _SPELL_MODE_MIN_CONFIDENCE = 0.3
 _SPELL_MODE_END_ABSENT = 15
 _SPELL_MIN_CONFIDENCE = 0.45
 _LETTERS_MIN_CONFIDENCE = 0.7  # ISL still letters (echo.pipeline.letters)
-# Spelling the sign model never flagged must be clearer, and two letters or more.
+# Spelling the sign model never flagged must be clearer, and three letters or more.
 _SPELL_UNFLAGGED_CONFIDENCE = 0.7
 # A moving sign equal to the one just said, with the hands up all along, is
 # the same sign continuing (a long hold split it), not a repetition.
@@ -269,12 +277,14 @@ class RealtimePipeline:
         # Continuous readers: fluent signing without pauses (models/<lang>_continuous.onnx).
         self._continuous_models: dict[str, ContinuousModel] = {}
         self._models_dir = Path(paths_cfg.get("model_dir", "models"))
-        # ISL fingerspelling: still letters, often two-handed (models/isl_letters.npz).
+        # Letters held still: all of ISL's spelling, and ASL as learners spell (models/<lang>_letters.npz).
         self._letters_models: dict[str, LettersModel] = {}
-        letters = LettersModel.load(paths_cfg.get("model_dir", "models"))
-        if letters is not None:
-            self._letters_models["isl"] = letters
-            logger.info("ISL fingerspelling letters: %d letters", len(letters.labels))
+        for lang in sorted(SUPPORTED_SIGN_LANGUAGES):
+            letters = LettersModel.load(self._models_dir, lang)
+            if letters is not None:
+                self._letters_models[lang] = letters
+                logger.info("%s held letters: %d letters", lang.upper(), len(letters.labels))
+        self._word_prior = load_word_prior(self._models_dir)
         self._sign_demos: dict[str, dict[str, np.ndarray]] = {}
         self._shape_demos: dict[str, np.ndarray] = {}
         shape_path = Path(paths_cfg.get("model_dir", "models")) / "handshape_demos.npz"
@@ -1498,8 +1508,8 @@ class TranslationSession:
                     return float(seq.predict(feats[None])[0][0][spell_idx])
 
                 def read(frames: np.ndarray, aspect: float):
-                    got = self._pipeline._spelling_models[self.language].read(frames, aspect)
-                    if not got or len(got[0].replace(" ", "")) < 2 or got[1] < _SPELL_MIN_CONFIDENCE:
+                    got = self._pipeline._spelling_models[self.language].read(frames, aspect, letters_only=True)
+                    if not got or got[1] < _SPELL_MIN_CONFIDENCE or not word_like(got[0]):
                         return None
                     return got
 
@@ -1604,12 +1614,12 @@ class TranslationSession:
             return None
         clip = np.stack(span)
         if spelling:
-            return self._read_spelling(clip, aspect, _SPELL_MIN_CONFIDENCE, 1)
+            return self._read_spelling(clip, aspect, _SPELL_MIN_CONFIDENCE, 2)
         if said:
             return None
         hit = self._classify_clip(clip, aspect, need=(_SPAN_MIN_CONFIDENCE, _SPAN_MIN_MARGIN))
         if hit is None and not self._spelling:
-            hit = self._read_spelling(clip, aspect, _SPELL_UNFLAGGED_CONFIDENCE, 2)
+            hit = self._read_spelling(clip, aspect, _SPELL_UNFLAGGED_CONFIDENCE, 3)
         self._spelling = False
         return hit
 
@@ -1624,14 +1634,14 @@ class TranslationSession:
             result["landmarks_found"] = True
             self._spell_absent = 0
             self._spell_buf.append(raw)
-            if len(self._spell_buf) > _SPELL_MAX_FRAMES:
-                self._spell_buf = self._spell_buf[-_SPELL_MAX_FRAMES:]
+            if len(self._spell_buf) > _SPELL_MODE_MAX_FRAMES:
+                self._spell_buf = self._spell_buf[-_SPELL_MODE_MAX_FRAMES:]
                 self._spell_read_at = 0
             n = len(self._spell_buf)
             if (
                 reader is not None
                 and n >= _SPELL_LIVE_MIN_FRAMES
-                and n - self._spell_read_at >= max(_SPELL_LIVE_EVERY, n // 20)
+                and n - self._spell_read_at >= max(_SPELL_LIVE_EVERY, n // 40)
             ):
                 self._spell_read_at = n
                 read = reader(np.stack(self._spell_buf), aspect, True)
@@ -1666,12 +1676,12 @@ class TranslationSession:
 
     def _spell_reader(self):
         """(frames, aspect, live) -> (text, confidence) | None for this language's fingerspelling:
-        ASL's moving-alphabet reader, or ISL's held-letter reader."""
+        ASL's flowing and held letters, or ISL's held-letter reader."""
         p = self._pipeline
         model = p._spelling_models.get(self.language)
-        if model is not None:
-            return lambda frames, aspect, live: model.read(frames, aspect, use_lm=not live, letters_only=True)
         letters = p._letters_models.get(self.language)
+        if model is not None:
+            return lambda frames, aspect, live: read_spelled(model, letters, frames, aspect, live)
         if letters is not None:
             return lambda frames, aspect, live: letters.spell(frames, aspect)
         return None
@@ -1679,16 +1689,22 @@ class TranslationSession:
     def _read_spelling(
         self, clip: np.ndarray, aspect: float, need: float, min_chars: int
     ) -> tuple[str, float, list[dict[str, Any]]] | None:
-        """Read a stretch of fingerspelling as text (None if unclear)."""
+        """Read a stretch of fingerspelling as text (None if unclear).
+
+        Only words: nobody asked for spelling here (that is Spell mode), and a resting hand read
+        with digits allowed comes out as a phone number.
+        """
         model = self._pipeline._spelling_models.get(self.language)
         if model is None:
             return None
-        read = model.read(clip, aspect)
+        read = model.read(clip, aspect, letters_only=True)
         if read is None:
             return None
         text, conf = read
         text = text.strip()
-        if len(text.replace(" ", "")) < min_chars or conf < need or not plausible_spelling(text):
+        if len(text.replace(" ", "")) < min_chars or conf < need:
+            return None
+        if not plausible_spelling(text) or not word_like(text):
             return None
         self._hit_kind = "spelled"
         self._last_clip_len = len(clip)
@@ -1734,6 +1750,11 @@ class TranslationSession:
             top_k = [{"label": mine.label, "confidence": round(mine.similarity, 4), "personal": True}]
             self._last_clip_top_k = top_k
             return mine.label, mine.similarity, top_k
+        weights = getattr(model, "_echo_word_weights", None)
+        if weights is None:
+            weights = model._echo_word_weights = word_weights(model.labels, self._pipeline._word_prior)
+        prob = prob * weights
+        prob = prob / prob.sum()
         order = np.argsort(prob)[::-1]
         if model.labels[order[0]] == SPELLING_LABEL:
             # Fingerspelling, not a sign: read it as text when the hands drop.

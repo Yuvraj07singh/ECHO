@@ -301,6 +301,8 @@ def build(full_precision: bool = False) -> Path:
         if pipeline is None:
             sys.exit("the recognition pipeline did not start; see the log above")
 
+        if (models_dir / "word_prior.json").exists():
+            manifest["word_prior"] = model_file("word_prior.json")
         for lang in LANGS:
             entry: dict[str, Any] = {}
             seq = pipeline._sequence_models.get(lang)
@@ -317,7 +319,7 @@ def build(full_precision: bool = False) -> Path:
                 }
                 if (models_dir / f"{lang}_spelling_lm.json").exists():
                     entry["spelling"]["lm"] = model_file(f"{lang}_spelling_lm.json")
-            elif pipeline._letters_models.get(lang) is not None:
+            if pipeline._letters_models.get(lang) is not None:
                 meta = json.loads((models_dir / f"{lang}_letters.json").read_text(encoding="utf-8"))
                 npz_to_arrays(models_dir / f"{lang}_letters.npz", engine / f"{lang}_letters", meta)
                 entry["letters"] = f"{lang}_letters"

@@ -4,11 +4,14 @@
 ``signs``    Drops dictionary clips that are the same recording as a test clip (CISLR and the
              dictionaries share some videos), so no test clip is ever trained on.  Joins what is
              left into ``data/datasets/isl-dictionaries.npz`` (+ ``.frames.npy``).
+``repeats``  Finds CISLR test clips that are also in a training set, trimmed differently, which
+             ``signs`` misses -> ``cislr.repeats.npy``.  ``evaluate_phone.py`` leaves them out.
 ``letters``  Takes the hands at the middle of every timed letter of ISL-Fingerspelling and adds
              them to the letter photos -> ``data/datasets/isl-alphabet-real.npz``.  Its split by
              signer gives a test on people the reader never saw (``isl-letters-test.npz``).
 
     python scripts/prepare_isl_more.py signs
+    python scripts/prepare_isl_more.py repeats
     python scripts/prepare_isl_more.py letters
 """
 
@@ -94,6 +97,61 @@ def signs() -> None:
 SAME_RECORDING = 0.06  # mean path difference in shoulder widths; two takes of a sign differ far more
 
 
+def _hands(frames: np.ndarray, aspect: float) -> np.ndarray | None:
+    """Both hands' key points while in view, measured from the shoulders (at most 40 steps)."""
+    f, stretch = np.asarray(frames, np.float32), np.array([1, aspect], np.float32)
+    pose = f[:, 126:].reshape(len(f), 21, 3)[:, :, :2]
+    left, right = pose[:, 5], pose[:, 6]
+    seen = (left != 0).any(1) & (right != 0).any(1)
+    if seen.sum() < 5:
+        return None
+    centre = np.median((left[seen] + right[seen]) / 2 * stretch, axis=0)
+    width = np.median(np.linalg.norm((left[seen] - right[seen]) * stretch, axis=1))
+    hands = f[:, :126].reshape(len(f), 2, 21, 3)[..., :2]
+    on = (hands != 0).any((2, 3))
+    q = (hands * stretch - centre)[:, :, [0, 5, 8, 12, 17, 20, 4]] / max(float(width), 1e-3)
+    q[~on] = np.nan
+    q = q[on.any(1)]
+    return None if len(q) < 8 else q[np.linspace(0, len(q) - 1, min(len(q), 40)).astype(int)]
+
+
+def _path_gap(x: np.ndarray, y: np.ndarray) -> float:
+    """Mean distance between two recordings when ``y`` may start and end anywhere inside ``x``."""
+    d = np.abs(x[:, None] - y[None])
+    d = np.where(np.isnan(x)[:, None] & np.isnan(y)[None], 0, np.where(np.isnan(d), 0.6, d)).mean((2, 3, 4))
+    best = np.full((len(x) + 1, len(y) + 1), np.inf)
+    best[:, 0] = 0
+    for j in range(1, len(y) + 1):
+        for i in range(1, len(x) + 1):
+            best[i, j] = d[i - 1, j - 1] + min(best[i - 1, j - 1], best[i, j - 1], best[i - 1, j])
+    return float(best[1:, -1].min()) / len(y)
+
+
+SAME_TAKE = 0.07  # separate recordings of a word (BridgeConn against the rest) never came closer
+
+
+def repeats() -> None:
+    trained: dict[str, list[np.ndarray]] = {}
+    tests = []
+    for name in ("cislr", "isl-dictionaries"):
+        d, fr = load(name)
+        for i, word in enumerate(d["labels"].tolist()):
+            q = _hands(fr[d["offsets"][i] : d["offsets"][i + 1]], float(d["aspect"][i]))
+            if q is None:
+                continue
+            if d["split"][i] != "test":
+                trained.setdefault(word, []).append(q)
+            elif name == "cislr":
+                tests.append((i, word, q))
+    same = [
+        i
+        for i, word, q in tests
+        if any(min(_path_gap(q, t), _path_gap(t, q)) < SAME_TAKE for t in trained.get(word, []))
+    ]
+    np.save(DATA / "cislr.repeats.npy", np.array(same, dtype=np.int64))
+    print(f"{len(same):,} of {len(tests):,} CISLR test clips are also in a training set")
+
+
 def letters() -> None:
     import zipfile
 
@@ -152,4 +210,4 @@ def letters() -> None:
 
 
 if __name__ == "__main__":
-    {"signs": signs, "letters": letters}[sys.argv[1]]()
+    {"signs": signs, "repeats": repeats, "letters": letters}[sys.argv[1]]()

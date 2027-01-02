@@ -16,9 +16,26 @@ All notable changes to Echo are documented in this file. The format follows
   the buttons no longer jump. A page returned to with the Back button no longer stays frozen behind
   an open menu, and Status is no longer wider than the screen. tests/test_browser.py checks that every
   app page scrolls and ends above the navigation bar.
+- Echo no longer says numbers or letter salad nobody spelled. Outside Spell mode only text that could
+  be a word is read as spelling; a resting hand used to come out as "881 2".
+- Words people say often win over look-alikes they rarely say (scripts/build_word_prior.py), and a
+  word needs 60% confidence instead of 55%. An unsure sign is said after half a second, not 0.8 s.
+- The Signs page no longer opens a player nobody asked for when a phone loads the page again, which
+  also stopped it from scrolling.
+- The ISL sign model's score on CISLR is corrected. About half of the test clips were also in a
+  training set, trimmed differently; on the rest the model that was reported at 43.8% gets 31.2%.
+  The new one, trained with two more dictionaries, gets 39.9% (98.3% on INCLUDE, was 98.8%).
+
+### Fixed
+
+- Spell mode could stop with an error when a hand was seen for only one or two frames.
 
 ### Added
 
+- ASL letters held still, the way learners spell (scripts/prepare_asl_letters.py,
+  train_isl_letters.py --language asl): 91% right on people the reader never saw. Spell mode uses it
+  when letters are held and the phrase reader when they flow. The ISL letter reader learned from real
+  spelling: 84.6% of an unseen signer's letters, was 46.7%.
 - More training data. scripts/prepare_fs_more.py fetches the rest of Google ASL Fingerspelling
   (54 more training files and 53 supplemental files, about 106,000 phrases on top of the 12,448 the
   spelling reader learned from) one file at a time, keeping the same signers held out for testing;

@@ -15,7 +15,8 @@ git restore --staged models     # keep them out of your commits (models/ is igno
 | `asl_continuous.onnx`, `isl_continuous.onnx` | signs in a row (CTC reader) |
 | `asl_spelling.onnx` | ASL fingerspelling reader |
 | `asl_spelling_lm.json` | letter context for the spelling reader (`scripts/build_spelling_lm.py`) |
-| `handshape.npz`, `isl_letters.npz` | still hand shapes and ISL letters |
+| `handshape.npz`, `isl_letters.npz`, `asl_letters.npz` | still hand shapes and letters held still |
+| `word_prior.json` | how often each word is said (`scripts/build_word_prior.py`; FrequencyWords, CC BY-SA 4.0) |
 | `isl_dictionary.npz` | 4,758-word ISL dictionary (one-shot hints) |
 | `*_sign_demos.npz` | replays for the sign dictionary page |
 | `*.json` | labels, training data, licence flags and test results for each model |

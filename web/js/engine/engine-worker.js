@@ -52,7 +52,7 @@ function progress(label, got, total, blocking) {
 
 // ----------------------------------------------------------------------------- models
 let manifest = null;
-const hub = { seq: {}, spell: {}, letters: {}, cont: {} };
+const hub = { seq: {}, spell: {}, letters: {}, cont: {}, wordPrior: null };
 /** What a TranslationSession reads its models from (null while one is still downloading). */
 const models = {
   gesture: new self.EchoGesture.SignGestureRecognizer(null),
@@ -60,6 +60,7 @@ const models = {
   spelling: (lang) => hub.spell[lang] || null,
   letters: (lang) => hub.letters[lang] || null,
   continuous: (lang) => hub.cont[lang] || null,
+  wordPrior: () => hub.wordPrior,
   modelKey: (lang) => {
     const L = manifest && manifest.languages[lang];
     return (L && L.signs && L.signs.key) || '';
@@ -88,8 +89,14 @@ const base = (u) => new URL(u, MANIFEST_URL).href;
 function loadManifest() {
   return once('manifest', async () => {
     manifest = await fetchJSON(MANIFEST_URL);
-    await Promise.all([loadHandshape(), loadTranslations()]);
+    await Promise.all([loadHandshape(), loadTranslations(), loadWordPrior()]);
   });
+}
+
+/** How often each word is said; without it every word counts the same. */
+async function loadWordPrior() {
+  if (!manifest.word_prior) return;
+  hub.wordPrior = await fetchJSON(base(manifest.word_prior)).then((d) => d.prior, () => null);
 }
 
 function loadHandshape() {
@@ -124,23 +131,24 @@ function loadSigns(lang) {
 
 function loadSpelling(lang) {
   const L = manifest.languages[lang] || {};
+  const loading = [];
   if (L.spelling) {
-    return once(`${lang}:spelling`, async () => {
+    loading.push(once(`${lang}:spelling`, async () => {
       const [model, lm] = await Promise.all([
         onnx(self.EchoReaders.SpellingModel, L.spelling, `${lang.toUpperCase()} fingerspelling reader`),
         L.spelling.lm ? fetchJSON(base(L.spelling.lm)).catch(() => null) : null,
       ]);
       if (lm) model.setLM(lm);
       hub.spell[lang] = model;
-    });
+    }));
   }
   if (L.letters) {
-    return once(`${lang}:letters`, async () => {
+    loading.push(once(`${lang}:letters`, async () => {
       const H = self.EchoHandshape;
       hub.letters[lang] = new H.LettersModel(await H.loadArrays(base(L.letters)));
-    });
+    }));
   }
-  return Promise.resolve(null);
+  return Promise.all(loading);
 }
 
 function loadContinuous(lang) {

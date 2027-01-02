@@ -136,6 +136,22 @@ spell() {  # spell NAME EPOCHS [DIM] : pack what is fetched, train a spelling ca
   publish
 }
 
+isl_big() {  # a bigger ISL sign model that starts from the bigger ASL one
+  [ -f data/candidates/asl-phone-big/asl_signs.pt ] || return 0
+  retry isl_big $GPU scripts/train_sequence.py --dataset include --language isl --epochs 80 --dim 320 --layers 5 \
+    --workers 1 --extra data/datasets/include-openhands.npz --extra data/datasets/isl-prasadshet.npz --extra-new \
+    --extra-known data/datasets/cislr.npz $([ -f $STATE/isl_signs_data.done ] && echo --extra-known \
+    data/datasets/isl-dictionaries.npz) --extra-repeat 4 --init data/candidates/asl-phone-big/asl_signs.pt --phone 0.5 --resume \
+    --out data/candidates/isl-big/isl_signs.onnx &&
+  step isl_big_include $PY scripts/evaluate_phone.py --dataset include --language isl models data/candidates/isl-big \
+    --json $STATE/isl_big_include.json &&
+  step isl_big_cislr $PY scripts/evaluate_phone.py --dataset cislr --language isl models data/candidates/isl-big \
+    --json $STATE/isl_big_cislr.json &&
+  step isl_big_install decide $PY scripts/install_if_better.py signs --language isl --candidate data/candidates/isl-big \
+    --keep $STATE/isl_big_include.json --gain $STATE/isl_big_cislr.json
+  publish
+}
+
 say "=== more_data ==="
 
 # Network chain.  A failed fetch leaves what it finished; rerunning this script carries on.
@@ -219,31 +235,20 @@ if [ -f "$STATE/isl_signs_data.done" ]; then
   publish
 fi
 asl_fill "$STATE/fs_fetch_train.done"
-if [ ! -f "$STATE/fs_fetch_train.done" ] && [ -f data/candidates/asl-phone-big/asl_signs.pt ]; then
-  retry isl_big $GPU scripts/train_sequence.py --dataset include --language isl --epochs 80 --dim 320 --layers 5 \
-    --workers 1 --extra data/datasets/include-openhands.npz --extra data/datasets/isl-prasadshet.npz --extra-new \
-    --extra-known data/datasets/cislr.npz $([ -f $STATE/isl_signs_data.done ] && echo --extra-known \
-    data/datasets/isl-dictionaries.npz) --extra-repeat 4 --init data/candidates/asl-phone-big/asl_signs.pt --phone 0.5 --resume \
-    --out data/candidates/isl-big/isl_signs.onnx &&
-  step isl_big_include $PY scripts/evaluate_phone.py --dataset include --language isl models data/candidates/isl-big \
-    --json $STATE/isl_big_include.json &&
-  step isl_big_cislr $PY scripts/evaluate_phone.py --dataset cislr --language isl models data/candidates/isl-big \
-    --json $STATE/isl_big_cislr.json &&
-  step isl_big_install decide $PY scripts/install_if_better.py signs --language isl --candidate data/candidates/isl-big \
-    --keep $STATE/isl_big_include.json --gain $STATE/isl_big_cislr.json
-  publish
-fi
 [ -f "$STATE/fs_fetch_train.done" ] || spell spelling-big 40 320
 net_wait "$STATE/fs_fetch_train.done"
 [ -f "$STATE/fs_fetch_train.done" ] && spell spelling-more1 40
 
 # 3. The same while the supplemental files download.
 asl_fill "$STATE/fs_fetch_supplemental.done"
+isl_big  # needs the finished ASL model; otherwise it gets its turn below
 net_wait "$STATE/fs_fetch_supplemental.done"
 [ -f "$STATE/fs_fetch_supplemental.done" ] && spell spelling-more2 30
 
 # 4. Whatever is left of the ASL model.
 asl_fill ""
+isl_big
+spell spelling-big 40 320  # and a bigger spelling reader on everything fetched
 
 # 5. Anything that could not be published while the network was down: every 10 minutes for a day.
 for _ in $(seq 144); do publish && break; sleep 600; done

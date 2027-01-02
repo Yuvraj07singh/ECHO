@@ -301,6 +301,26 @@ class SignSegmenter:
         return clip
 
 
+# How much a word's place in everyday talk counts (scripts/build_word_prior.py): each tenfold in how
+# often it is said multiplies its score by 10 ** this.  Chosen on held-out clips: common words gain,
+# and the score over all words stays within half a point.
+WORD_WEIGHT = 0.25
+USUAL = 4.5  # log10 count of a fairly common word; also used for labels without a count
+
+
+def word_weights(labels: list[str], prior: dict[str, float]) -> np.ndarray:
+    """One factor per label: above 1 for words people say often, below 1 for rare ones."""
+    return 10.0 ** (WORD_WEIGHT * (np.array([float(prior.get(w, USUAL)) for w in labels]) - USUAL))
+
+
+def load_word_prior(models_dir: str | Path) -> dict[str, float]:
+    path = Path(models_dir) / "word_prior.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))["prior"]
+    except (OSError, ValueError, KeyError):
+        return {}  # every word equally likely, as before
+
+
 class SequenceModel:
     """ONNX sequence classifier + its labels (``models/<lang>_signs.onnx``)."""
 

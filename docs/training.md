@@ -249,6 +249,7 @@ beats the live one):
 python -I scripts/fetch_isl_more.py gov bridgeconn spelling
 python -I scripts/extract_video_dataset.py extract --zip data/datasets/isl-more/isl-gov.zip --kind folders --name isl-gov
 python scripts/prepare_isl_more.py signs      # after `pack`; drops copies of test clips
+python scripts/prepare_isl_more.py repeats    # CISLR test clips that are also in a training set
 python scripts/prepare_isl_more.py letters
 ```
 
@@ -333,6 +334,8 @@ python scripts/train_fingerspelling.py --epochs 60 --dim 256 --layers 6 --worker
 ```bash
 python -I scripts/prepare_isl_alphabet.py
 python scripts/train_isl_letters.py
+python -I scripts/prepare_asl_letters.py        # ASL letters held still: cut from real spelling + photos
+python scripts/train_isl_letters.py --language asl
 python scripts/evaluate_isl_spelling.py --letters data/candidates/isl_letters_no_kartik.npz --source kartik2112
 ```
 
