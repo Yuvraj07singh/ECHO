@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from full_speed import full_speed  # noqa: E402
 from train_sequence import augment_frames  # noqa: E402
 
 from echo.pipeline.sequence import clip_features, feature_dim  # noqa: E402
@@ -313,7 +314,13 @@ def main() -> int:
         f"{len(te_more):,} more test phrases from --extra, {len(chars)} characters, face points: {use_face}"
     )
 
-    loader_kw = dict(num_workers=args.workers, persistent_workers=args.workers > 0, collate_fn=collate)
+    full_speed()
+    loader_kw = dict(
+        num_workers=args.workers,
+        persistent_workers=args.workers > 0,
+        collate_fn=collate,
+        worker_init_fn=full_speed,
+    )
     train_dl = torch.utils.data.DataLoader(
         PhraseDataset(frames_path, offsets, tr, [targets[i] for i in tr], aspect, use_face, True, args.seed),
         batch_sampler=LengthBatches(np.minimum(lengths[tr], MAX_FRAMES), args.batch, args.seed),

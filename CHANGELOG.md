@@ -21,6 +21,8 @@ All notable changes to Echo are documented in this file. The format follows
   one is stopped after three minutes and resumed, and a failed publish is tried again later. The
   spelling reader trained on the first 8,000 or so added phrases is live: 61.3% of letters right on
   800 phrases by signers it never saw (was 59.1%), 16.4% of phrases exactly right (was 13.5%).
+  scripts/full_speed.py stops Windows from running background training on its power-saving cores
+  (over three times faster).
   scripts/overnight/more_data.sh runs the downloads and the new trainings unattended, most useful
   first, with the bigger ASL phone model filling every wait for data (it pauses and resumes from its
   last epoch). scripts/install_if_better.py installs a candidate only if it beats the live model on

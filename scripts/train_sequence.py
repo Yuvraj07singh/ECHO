@@ -27,6 +27,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from full_speed import full_speed  # noqa: E402
+
 from echo.pipeline.sequence import (  # noqa: E402
     SEQ_LEN,
     SPELLING_LABEL,
@@ -537,7 +539,8 @@ def main() -> int:
     te = np.where(split == "test")[0]
     print(f"{len(names)} signs, {len(tr):,} train / {len(te):,} test clips, face points: {use_face}")
 
-    loader_kw = dict(num_workers=args.workers, persistent_workers=args.workers > 0)
+    full_speed()
+    loader_kw = dict(num_workers=args.workers, persistent_workers=args.workers > 0, worker_init_fn=full_speed)
     train_ds = ClipDataset(
         frames_path,
         offsets,
