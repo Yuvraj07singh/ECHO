@@ -2693,7 +2693,7 @@ body:not(.app) .toast {
   gap: 6px;
   /* Thousands of words: lay them out only when scrolled near. */
   content-visibility: auto;
-  contain-intrinsic-size: auto 600px;
+  contain-intrinsic-size: none auto 600px;
 }
 
 .vocab-dark span {
@@ -2871,7 +2871,7 @@ details.table-view td:first-child {
 
   .kpis,
   .status-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .section {
