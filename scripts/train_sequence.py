@@ -460,6 +460,12 @@ def main() -> int:
         "(scripts/build_community_dataset.py); only signs already in --dataset are used",
     )
     ap.add_argument("--extra-new", action="store_true", help="also learn new words from --extra sets")
+    ap.add_argument(
+        "--resume",
+        action="store_true",
+        help="continue from the last finished epoch if a run with the same --out stopped part way "
+        "(the state is saved after every epoch as <out>.state.pt and removed when the run ends)",
+    )
     args = ap.parse_args()
 
     import torch
@@ -531,7 +537,9 @@ def main() -> int:
     shifted_ds = ClipDataset(frames_path, offsets, te, y_all[te], aspect, use_face, False, shifted=True)
     phone_ds = ClipDataset(frames_path, offsets, te, y_all[te], aspect, use_face, False, phone=True)
     train_dl = torch.utils.data.DataLoader(train_ds, batch_size=args.batch, shuffle=True, drop_last=True, **loader_kw)
-    test_dl = torch.utils.data.DataLoader(test_ds, batch_size=256, shuffle=False, **loader_kw)
+    # The test clips need no augmentation, so they load in this process: a second persistent worker
+    # (another copy of torch, ~1.4 GB) helped push long runs over Windows' memory commit limit.
+    test_dl = torch.utils.data.DataLoader(test_ds, batch_size=256, shuffle=False, num_workers=0)
 
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"training on: {torch.cuda.get_device_name(0) if dev.type == 'cuda' else 'CPU'}")
@@ -564,7 +572,25 @@ def main() -> int:
 
     hist = {"train_acc": [], "val_acc": []}
     best, best_state = -1.0, None
-    for ep in range(args.epochs):
+    # Long runs save their state after every epoch, so a crash (a reboot, running out of memory)
+    # costs one epoch, not the run: --resume picks it up.
+    state_path = (Path(args.out) if args.out else Path("models") / f"{args.language}_signs.onnx").with_suffix(
+        ".state.pt"
+    )
+    first_epoch = 0
+    if args.resume and state_path.exists():
+        st = torch.load(state_path, map_location="cpu", weights_only=False)
+        if st.get("epochs") == args.epochs and st.get("labels") == names:
+            model.load_state_dict(st["model"])
+            opt.load_state_dict(st["opt"])
+            sched.load_state_dict(st["sched"])
+            first_epoch, best, hist = st["epoch"], st["best"], st["hist"]
+            best_state = {k: v.to(dev) for k, v in st["best_state"].items()}
+            init_nc = st.get("init_nc", init_nc)
+            print(f"resumed after epoch {first_epoch} (best test so far {best:.4f})", flush=True)
+        else:
+            print(f"{state_path} is from a different run; starting over", flush=True)
+    for ep in range(first_epoch, args.epochs):
         t0 = time.time()
         model.train()
         correct = total = 0
@@ -586,6 +612,24 @@ def main() -> int:
         if acc > best:
             best, best_state = acc, {k: v.clone() for k, v in model.state_dict().items()}
         print(f"epoch {ep + 1:3d}  train {correct / total:.4f}  test {acc:.4f}  ({time.time() - t0:.0f}s)", flush=True)
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = state_path.with_suffix(".tmp")
+        torch.save(
+            {
+                "epoch": ep + 1,
+                "epochs": args.epochs,
+                "labels": names,
+                "model": model.state_dict(),
+                "opt": opt.state_dict(),
+                "sched": sched.state_dict(),
+                "best": best,
+                "best_state": {k: v.cpu() for k, v in best_state.items()},
+                "hist": hist,
+                "init_nc": init_nc,
+            },
+            tmp,
+        )
+        tmp.replace(state_path)  # a crash while saving leaves the previous epoch's state intact
 
     model.load_state_dict(best_state)
     p, yy = evaluate()
@@ -668,6 +712,7 @@ def main() -> int:
         json.dumps({**hist, "model": f"{args.language}_signs", "test_top1": round(top1, 4)}), encoding="utf-8"
     )
     print(f"Saved {out}")
+    state_path.unlink(missing_ok=True)  # finished: nothing to resume
     return 0
 
 

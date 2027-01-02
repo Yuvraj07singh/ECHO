@@ -21,7 +21,7 @@ step() {  # step NAME CMD... : run once; skip if already done
   local name=$1; shift
   [ -f "$STATE/$name.done" ] && { say "skip  $name (done)"; return 0; }
   say "start $name: $*"
-  if "$@" > "$STATE/$name.log" 2>&1; then
+  if "$@" >> "$STATE/$name.log" 2>&1; then
     touch "$STATE/$name.done"; say "done  $name"
   else
     say "FAILED $name (see $STATE/$name.log)"; return 1
@@ -43,10 +43,15 @@ step asl_phone_ft $GPU scripts/train_sequence.py --dataset asl-big --language as
 step asl_phone_ft_compare $PY scripts/evaluate_phone.py --dataset asl-big --language asl models data/candidates/asl-phone-ft \
   --limit 8000 --json $STATE/asl_phone_ft_compare.json
 
-# One loader worker: with two, a 2027-01-01 run ran out of Windows commit memory (error 1455) in
-# the workers' shared-memory batches at epoch 16.
-step asl_phone_big $GPU scripts/train_sequence.py --dataset asl-big --language asl --epochs 60 --dim 320 --layers 5 \
-  --workers 1 --phone 0.5 --out data/candidates/asl-phone-big/asl_signs.onnx
+# Windows ran out of commit memory (error 1455) at epoch 16 and, with one worker, at epoch 8: the
+# paging file could not grow on a nearly full C: drive.  The trainer now saves its state every
+# epoch, so a crash costs one epoch: the step resumes, up to six times.
+for attempt in 1 2 3 4 5 6; do
+  step asl_phone_big $GPU scripts/train_sequence.py --dataset asl-big --language asl --epochs 60 --dim 320 --layers 5 \
+    --workers 1 --phone 0.5 --resume --out data/candidates/asl-phone-big/asl_signs.onnx && break
+  say "asl_phone_big stopped (attempt $attempt); resuming in 2 minutes"
+  sleep 120
+done
 step asl_phone_big_compare $PY scripts/evaluate_phone.py --dataset asl-big --language asl models \
   data/candidates/asl-phone-big --limit 8000 --json $STATE/asl_phone_big_compare.json
 say "phone_train finished"
