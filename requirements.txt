@@ -1,11 +1,11 @@
 # Echo public server. Generated from requirements.txt by scripts/build_space.py.
-fastapi==0.165.0
-uvicorn[standard]==0.55.0
+fastapi==0.168.4
+uvicorn[standard]==0.58.0
 websockets==17.4
 jinja2==3.1.6
-python-multipart==0.0.34
+python-multipart==0.0.37
 aiofiles==25.1.0
-pyyaml==6.0.4
+pyyaml==6.0.5
 numpy==2.5.5
 onnxruntime==1.32.0
 deep-translator==1.11.4
