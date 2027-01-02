@@ -65,18 +65,18 @@
   "extra_datasets": [
     "asl-fingerspelling-more"
   ],
-  "train_phrases": 20540,
+  "train_phrases": 58184,
   "dim": 256,
   "layers": 6,
   "credit": "Google ASL Fingerspelling Recognition dataset (Google, Deaf Professional Arts Network, Rochester Institute of Technology), CC BY 4.0.",
   "use_face": true,
   "max_frames": 320,
   "feature_dim": 422,
-  "test_char_accuracy": 0.618,
-  "test_exact_phrases": 0.1258,
+  "test_char_accuracy": 0.6662,
+  "test_exact_phrases": 0.1744,
   "test_phrases": 1399,
   "test_is_unseen_signers": true,
-  "test_more_char_accuracy": 0.626,
-  "test_more_phrases": 925,
-  "trained_at": "2027-01-02T14:02:54Z"
+  "test_more_char_accuracy": 0.6596,
+  "test_more_phrases": 5444,
+  "trained_at": "2027-01-02T20:21:29Z"
 }
