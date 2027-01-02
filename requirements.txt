@@ -35,4 +35,4 @@ seaborn==0.13.2
 tqdm==4.70.1
 
 # --- optional: natural-English sentences (ECHO_AI_SENTENCES=1) ---
-anthropic==2.24.0
+anthropic==2.25.0
