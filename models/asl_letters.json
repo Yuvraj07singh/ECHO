@@ -1,0 +1,66 @@
+{
+ "language": "asl",
+ "kind": "fingerspelling letters (still, one or two hands)",
+ "credit": [
+  "ASL Dataset (Kaggle, ayuraj), CC0 1.0",
+  "Google American Sign Language Fingerspelling Recognition dataset (Kaggle), CC BY 4.0",
+  "ASL Alphabet (Kaggle, grassknoted), GPL-2.0"
+ ],
+ "held_out_source": null,
+ "test_on_people_never_seen": {
+  "danrasband": {
+   "examples": 770,
+   "accuracy": 0.913,
+   "at_conf_0.6": {
+    "right_when_said": 0.9434,
+    "said": 0.9403
+   },
+   "at_conf_0.8": {
+    "right_when_said": 0.97,
+    "said": 0.8662
+   },
+   "at_conf_0.9": {
+    "right_when_said": 0.9898,
+    "said": 0.7623
+   },
+   "most_confused": {
+    "t->l": 24,
+    "n->m": 22,
+    "x->z": 7,
+    "c->o": 2,
+    "q->m": 2,
+    "v->k": 2,
+    "c->e": 1,
+    "g->c": 1
+   }
+  },
+  "fs-test": {
+   "examples": 11246,
+   "accuracy": 0.9068,
+   "at_conf_0.6": {
+    "right_when_said": 0.9557,
+    "said": 0.8929
+   },
+   "at_conf_0.8": {
+    "right_when_said": 0.9822,
+    "said": 0.7611
+   },
+   "at_conf_0.9": {
+    "right_when_said": 0.9931,
+    "said": 0.5395
+   },
+   "most_confused": {
+    "u->r": 77,
+    "e->o": 54,
+    "r->u": 51,
+    "a->t": 45,
+    "e->c": 40,
+    "t->a": 35,
+    "d->o": 34,
+    "y->i": 27
+   }
+  }
+ },
+ "examples": 123763,
+ "non_commercial": false
+}

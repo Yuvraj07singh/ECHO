@@ -104,11 +104,22 @@
   playerSheet.addEventListener('sheetclose', () => {
     stopTrying();
     syncPaused();
+    nameInAddress(null);
   });
   window.matchMedia('(max-width: 760px)').addEventListener('change', syncPaused);
   syncPaused();
 
-  async function select(entry) {
+  // The address names a sign only while the visitor is looking at one they picked: a page that is
+  // loaded again (Back, or a phone short of memory) must not open a player nobody asked for.
+  function nameInAddress(sign) {
+    const url = new URL(location.href);
+    url.searchParams.set('lang', lang);
+    if (sign) url.searchParams.set('sign', sign);
+    else url.searchParams.delete('sign');
+    history.replaceState(null, '', url);
+  }
+
+  async function select(entry, picked = true) {
     current = entry;
     stopTrying();
     $('player-sign').textContent = formatSign(entry.sign);
@@ -117,10 +128,7 @@
       ? `Signer from ${credit.split(' — ')[0].split(',')[0]} · CC BY 4.0`
       : entry.kind === 'shape' ? 'Real hand from HaGRID (CC BY-SA 4.0)' : '';
     grid.querySelectorAll('.sign-chip').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.sign === entry.sign)));
-    const url = new URL(location.href);
-    url.searchParams.set('lang', lang);
-    url.searchParams.set('sign', entry.sign);
-    history.replaceState(null, '', url);
+    nameInAddress(picked ? entry.sign : null);
     setDemo([]);
     if (!entry.demo) return;
     try {
@@ -150,7 +158,7 @@
     const linked = entries.find((e) => e.sign === wanted);
     const first = linked || entries.find((e) => e.demo && e.kind === 'moving') || entries[0];
     wanted = null;
-    if (first) select(first);
+    if (first) select(first, Boolean(linked));
     // A link to one sign opens it; otherwise a phone starts on the list.
     if (linked) openPlayer();
   }

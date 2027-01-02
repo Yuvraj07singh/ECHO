@@ -1,12 +1,16 @@
 """
-echo.pipeline.letters — ISL fingerspelled letters (A-Z), read from both hands
-============================================================================
+echo.pipeline.letters — fingerspelled letters (A-Z) held still, read from the hands
+==================================================================================
 
 Indian Sign Language spells with mostly *still*, mostly *two-handed* letters:
 one hand's fingers touch or point at the other hand.  So a letter is read
 from one moment: both hands' shapes plus where each hand sits relative to
 the other.  Trained on three open ISL alphabet sets
 (``scripts/train_isl_letters.py``), and tested on a set from other people.
+
+ASL spells with one hand, and fluent spelling flows (``echo.pipeline.spelling`` reads that), but
+people who are learning hold each letter.  The same reader, trained on ASL's letters
+(``models/asl_letters.npz``), reads those: see ``held``.
 
 Left/right doesn't matter (left-handed signers mirror everything): hands are
 ordered left-to-right in the picture, and every reading is averaged with its
@@ -76,7 +80,7 @@ def hands_from_frame(frame: np.ndarray, aspect: float) -> tuple[np.ndarray, np.n
 
 
 class LettersModel:
-    """NumPy inference for ``models/isl_letters.npz``."""
+    """NumPy inference for ``models/<language>_letters.npz``."""
 
     def __init__(self, path: str | Path) -> None:
         data = np.load(Path(path), allow_pickle=False)
@@ -119,8 +123,16 @@ class LettersModel:
     STILL = 0.12  # hand movement per frame (palm sizes) that still counts as held
     MIN_RUN = 5  # frames a letter must be held (~0.17 s at 30 fps)
 
+    HELD_GAP = 10  # a held letter lost for this many frames or fewer is still the same one
+    HELD_RUN = 9  # frames (0.3 s) that make a letter someone is holding; flowing ones are shorter
+
     def track(self, frames: np.ndarray, aspect: float) -> tuple[np.ndarray, np.ndarray]:
         """(T, 189) -> per-frame (letter index or -1, confidence); -1 = no held letter."""
+        idx, conf, _, _ = self._track(frames, aspect)
+        return idx, conf
+
+    def _track(self, frames: np.ndarray, aspect: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """``track``, plus every letter's probability per frame and whether a hand is in view."""
         frames = np.asarray(frames, dtype=np.float32)
         T = len(frames)
         pts = np.zeros((T, 2, 21, 2), np.float32)
@@ -130,19 +142,20 @@ class LettersModel:
         idx = np.full(T, -1)
         conf = np.zeros(T, np.float32)
         has = pr.any(1)
+        prob = np.zeros((T, len(self.labels)), np.float32)
         if not has.any():
-            return idx, conf
-        prob = self.predict_proba(pts[has], pr[has])
-        idx[has], conf[has] = prob.argmax(1), prob.max(1)
+            return idx, conf, prob, has
+        prob[has] = self.predict_proba(pts[has], pr[has])
+        idx[has], conf[has] = prob[has].argmax(1), prob[has].max(1)
         # held still?  movement of the hands' points between frames, in palm sizes
         scale = np.maximum(_scale(pts[:, 0]), 1e-3)
         move = np.zeros(T, np.float32)
         same = pr[1:].sum(1) == pr[:-1].sum(1)
         d = np.abs(pts[1:] - pts[:-1]).mean((1, 2, 3)) / scale[1:]
         move[1:] = np.where(same, d, 1.0)
-        move = np.convolve(move, np.ones(3) / 3, mode="same")
+        move = np.convolve(move, np.ones(3) / 3)[1 : T + 1]  # mode="same" is too long for T < 3
         idx[(conf < self.LETTER_ON) | (move > self.STILL)] = -1
-        return idx, conf
+        return idx, conf, prob, has
 
     def spelling_score(self, frames: np.ndarray, aspect: float) -> float:
         """0..1: how much of this stretch is held, confident letters."""
@@ -152,6 +165,26 @@ class LettersModel:
     def spell(self, frames: np.ndarray, aspect: float) -> tuple[str, float] | None:
         """Read held letters in order -> (TEXT, confidence), or None."""
         idx, conf = self.track(frames, aspect)
+        runs = self._runs(idx)
+        if not runs:
+            return None
+        confs = [float(conf[start : end + 1].mean()) for _, start, end, _ in runs]
+        return "".join(self.labels[k] for k, *_ in runs).upper(), float(np.mean(confs))
+
+    def held(self, frames: np.ndarray, aspect: float) -> tuple[np.ndarray, float]:
+        """Letters held for ``HELD_RUN`` frames or more, in order: (each one's probabilities over the
+        alphabet, the share of the hands' time in view they fill)."""
+        idx, _, prob, has = self._track(frames, aspect)
+        runs = [
+            (start, last) for _, start, _, last in self._runs(idx, self.HELD_GAP) if last - start + 1 >= self.HELD_RUN
+        ]
+        if not runs:
+            return np.zeros((0, len(self.labels)), np.float32), 0.0
+        share = sum(last - start + 1 for start, last in runs) / max(1, int(has.sum()))
+        return np.stack([prob[start : last + 1].mean(0) for start, last in runs]), float(share)
+
+    def _runs(self, idx: np.ndarray, gap: int = 4) -> list[tuple[int, int, int, int]]:
+        """Per-frame letters -> (letter, first frame, end of its first stretch, last frame) for each hold."""
         # smooth: each frame takes the most common letter around it
         sm = idx.copy()
         for t in range(len(idx)):
@@ -160,7 +193,7 @@ class LettersModel:
             if len(w):
                 vals, counts = np.unique(w, return_counts=True)
                 sm[t] = vals[counts.argmax()] if idx[t] >= 0 or counts.max() >= 3 else -1
-        letters, confs = [], []
+        runs: list[tuple[int, int, int, int]] = []
         t = 0
         while t < len(sm):
             k = sm[t]
@@ -169,19 +202,16 @@ class LettersModel:
                 end += 1
             if k >= 0 and end - t + 1 >= self.MIN_RUN:
                 # the same letter again right after a tiny gap is one long hold
-                if letters and letters[-1][0] == k and t - letters[-1][1] <= 4:
-                    letters[-1] = (k, end)
+                if runs and runs[-1][0] == k and t - runs[-1][3] <= gap:
+                    runs[-1] = (*runs[-1][:3], end)
                 else:
-                    letters.append((k, end))
-                    confs.append(float(conf[t : end + 1].mean()))
+                    runs.append((int(k), t, end, end))
             t = end + 1
-        if not letters:
-            return None
-        return "".join(self.labels[k] for k, _ in letters).upper(), float(np.mean(confs))
+        return runs
 
     @classmethod
-    def load(cls, models_dir: str | Path = "models") -> LettersModel | None:
-        path = Path(models_dir) / "isl_letters.npz"
+    def load(cls, models_dir: str | Path = "models", language: str = "isl") -> LettersModel | None:
+        path = Path(models_dir) / f"{language}_letters.npz"
         if not path.exists():
             return None
         try:

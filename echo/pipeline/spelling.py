@@ -19,7 +19,12 @@ import numpy as np
 
 from echo.pipeline.sequence import clip_features
 
-__all__ = ["SpellingModel"]
+__all__ = ["SpellingModel", "plausible_spelling", "read_spelled", "word_like"]
+
+HELD_SHARE = 0.45  # held letters fill this much of the time: the signer is holding, not flowing
+# Held letters are mostly read right already, so word context only settles the unsure ones (words of
+# unseen signers' letters: 56% right without it, 75% at this strength, fewer names right above it).
+HELD_CONTEXT = 0.3
 
 
 def plausible_spelling(text: str) -> bool:
@@ -36,6 +41,45 @@ def plausible_spelling(text: str) -> bool:
     if re.search(r"([A-Z])\1\1", letters):
         return False
     return not (len(letters) >= 2 and len(set(letters)) == 1)
+
+
+def word_like(text: str) -> bool:
+    """Could this be a spelled word or name?  Asked of spelling nobody announced (Spell mode is off),
+    where a hand at rest can read as "VKR": a vowel, no long run of consonants, letters only."""
+    words = text.upper().split()
+    return bool(words) and all(
+        w.isalpha() and len(w) >= 2 and re.search(r"[AEIOUY]", w) and not re.search(r"[^AEIOUY]{5}", w) for w in words
+    )
+
+
+def read_spelled(model, letters, frames: np.ndarray, aspect: float, live: bool) -> tuple[str, float] | None:
+    """Spell mode's reading: letters held one by one when that is what the hands do, flowing spelling
+    otherwise.  Either reader may be missing.  ``live`` readings skip the word context."""
+    if letters is not None:
+        probs, share = letters.held(frames, aspect)
+        if len(probs) and share >= HELD_SHARE:
+            best = probs.argmax(1)
+            text, conf = "".join(letters.labels[k] for k in best), float(probs.max(1).mean())
+            if live or len(best) < 2 or getattr(model, "lm", None) is None:
+                return text.upper(), conf
+            from echo.pipeline.ctc_lm import beam_decode
+
+            # One step per held letter with a blank between, so the word context can settle the
+            # look-alikes (M/N/T/S, U/R/V) the way it does for flowing spelling.
+            chars = [c.lower() for c in model.chars]
+            logp = np.full((2 * len(probs), len(chars) + 1), np.log(1e-4))
+            logp[0::2, 0] = 0.0
+            for k, label in enumerate(letters.labels):
+                logp[1::2, 1 + chars.index(label)] = np.log(np.maximum(probs[:, k], 1e-4))
+            ids, _ = beam_decode(logp, model.chars, model.lm, HELD_CONTEXT, model.lm_beta, model.lm_beam)
+            fixed = "".join(model.chars[i] for i in ids)
+            return (fixed if len(fixed) == len(text) else text).upper(), conf
+    if model is None:
+        return None
+    return model.read(frames[-FLOWING_FRAMES:], aspect, use_lm=not live, letters_only=True)
+
+
+FLOWING_FRAMES = 330  # flowing spelling: the most frames read at once (11 s)
 
 
 class SpellingModel:
