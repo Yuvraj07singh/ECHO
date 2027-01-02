@@ -173,6 +173,22 @@ def prepare_asl_signs(root: Path, out: Path, holdout: int) -> None:
     _save(out, clips, labels, signer, split, [a] * len(clips))
 
 
+def fingerspelling_columns() -> list[str]:
+    """The parquet columns Echo keeps: both hands, 11 pose and 10 face points (x, y, z)."""
+    cols = []
+    for part, ids in (("left_hand", range(21)), ("right_hand", range(21)), ("pose", POSE_IDS), ("face", FACE_IDS)):
+        for k in ids:
+            cols += [f"x_{part}_{k}", f"y_{part}_{k}", f"z_{part}_{k}"]
+    return cols
+
+
+def fingerspelling_test_people(meta, holdout_frac: float = 0.1) -> set:
+    """The signers held out for testing: a fixed random tenth of train.csv's participants."""
+    people = sorted(meta["participant_id"].unique())
+    rng = np.random.default_rng(0)
+    return set(rng.choice(people, size=max(1, int(len(people) * holdout_frac)), replace=False).tolist())
+
+
 def prepare_fingerspelling(root: Path, out: Path, holdout_frac: float = 0.1) -> None:
     import shutil
     import tempfile
@@ -191,13 +207,8 @@ def prepare_fingerspelling(root: Path, out: Path, holdout_frac: float = 0.1) -> 
         meta = pd.read_csv(f)
     meta = meta.set_index("sequence_id")
     people = sorted(meta["participant_id"].unique())
-    rng = np.random.default_rng(0)
-    test_people = set(rng.choice(people, size=max(1, int(len(people) * holdout_frac)), replace=False).tolist())
-
-    cols = []
-    for part, ids in (("left_hand", range(21)), ("right_hand", range(21)), ("pose", POSE_IDS), ("face", FACE_IDS)):
-        for k in ids:
-            cols += [f"x_{part}_{k}", f"y_{part}_{k}", f"z_{part}_{k}"]
+    test_people = fingerspelling_test_people(meta, holdout_frac)
+    cols = fingerspelling_columns()
 
     files = sorted(
         {

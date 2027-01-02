@@ -8,6 +8,17 @@ All notable changes to Echo are documented in this file. The format follows
 
 ### Added
 
+- More training data. scripts/prepare_fs_more.py fetches the rest of Google ASL Fingerspelling
+  (54 more training files and 53 supplemental files, about 106,000 phrases on top of the 12,448 the
+  spelling reader learned from) one file at a time, keeping the same signers held out for testing;
+  scripts/train_fingerspelling.py takes them with --extra, writes candidates with --out and resumes
+  after a crash with --resume. scripts/train_sequence.py --extra-known adds a set's clips only for
+  words the model already knows (CISLR: one clip per word from many other ISL signers), and the
+  model's credit line now names the extra sets. scripts/evaluate_phone.py --split all scores a set
+  the models never trained on. On CISLR's 441 test clips of words it knows, the live ISL sign model
+  gets 31.3% right (98.5% on INCLUDE's own test): signers outside INCLUDE are the weak spot.
+  scripts/overnight/more_data.sh runs the downloads and the new trainings unattended.
+
 - Smaller, kept downloads for the browser build. scripts/quantize_model.py stores model weights as
   8-bit (one scale per block of 32, unpacked once when the model loads, so it runs as fast as
   float32): the ASL sign model goes from 12.6 MB to 3.7 MB, and all five models together from 71 MB

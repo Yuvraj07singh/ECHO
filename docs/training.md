@@ -234,7 +234,10 @@ without it before any commercial use.
 (Kaggle swaptr, MIT; face points included, `prepare_include_holistic.py`)
 together with the older OpenHands tracking of the same videos (two trackers =
 sturdier to tracking differences), new signers from Kaggle prasadshet (61
-words, MIT; tilted copies dropped so test takes never leak), ISL-CSLTR real
+words, MIT; tilted copies dropped so test takes never leak), CISLR's clips of
+words the model already knows (`--extra-known data/datasets/cislr.npz`: one
+clip per word from many other signers for training, the other 441 clips for
+testing; the rest of CISLR's 4,761 one-clip words are left out), ISL-CSLTR real
 sentences, and four ISL alphabet sets. `scripts/overnight/overnight_isl.sh` retrains
 and installs a new model only if it beats the live one on the same held-out
 test.
@@ -278,6 +281,20 @@ kaggle competitions download -c asl-fingerspelling -f character_to_prediction_in
 kaggle competitions download -c asl-fingerspelling -f train_landmarks/<id>.parquet -p data/datasets/asl-fingerspelling
 python scripts/prepare_sign_datasets.py asl-fingerspelling
 python scripts/train_fingerspelling.py --epochs 60 --dim 256 --layers 6   # GPU: ~15 min on an RTX 4050
+```
+
+  That reader learned from 14 of the competition's 68 training files (12,448
+  phrases). The rest of the set, the other 54 training files plus 53
+  supplemental files of everyday sentences (about 106,000 more phrases,
+  ~160 GB), comes in one file at a time; each is converted and deleted, so
+  the disk never holds more than one. The signers held out for testing stay
+  held out, and the reader is still scored on the same test phrases:
+
+```bash
+python -I scripts/prepare_fs_more.py fetch      # resumable; about 14 minutes a file at 1.8 MB/s
+python -I scripts/prepare_fs_more.py pack
+python scripts/train_fingerspelling.py --epochs 60 --dim 256 --layers 6 --workers 2 --resume \
+  --extra data/datasets/asl-fingerspelling-more.npz --out data/candidates/spelling-more/asl_spelling.onnx
 ```
 
 - **Fingerspelling (ISL).** ISL letters are mostly held still and often use

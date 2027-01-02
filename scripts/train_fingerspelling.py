@@ -207,6 +207,48 @@ def build_model(F: int, C: int, d: int = 192, layers: int = 4):
     return SpellNet()
 
 
+def join_sets(sources: list[Path], offsets, phrases, split, aspect):
+    """The main set plus --extra sets as one memory-mapped frames file (built on disk in chunks:
+    the joined frames can be larger than the free memory).  Returns the joined arrays and, per
+    phrase, 0 for the main set or 1 for an extra set."""
+    metas = [np.load(p) for p in sources[1:]]
+    frame_files = [sources[0].with_suffix(".frames.npy")] + [p.with_suffix(".frames.npy") for p in sources[1:]]
+    joined = sources[0].with_name(
+        sources[0].stem + "".join(f"+{p.stem.replace('asl-fingerspelling-', '')}" for p in sources[1:]) + ".frames.npy"
+    )
+    parts = [np.load(f, mmap_mode="r") for f in frame_files]
+    total = sum(len(f) for f in parts)
+    fresh = joined.exists() and all(joined.stat().st_mtime >= f.stat().st_mtime for f in frame_files)
+    if not (fresh and len(np.load(joined, mmap_mode="r")) == total):
+        out = np.lib.format.open_memmap(joined, mode="w+", dtype=np.float16, shape=(total, parts[0].shape[1]))
+        pos = 0
+        for f in parts:
+            for a in range(0, len(f), 1_000_000):
+                chunk = np.asarray(f[a : a + 1_000_000], dtype=np.float16)
+                out[pos : pos + len(chunk)] = chunk
+                pos += len(chunk)
+        out.flush()
+        del out
+    all_off, all_phr, all_split, all_aspect = [offsets], [phrases], [split], [aspect]
+    origin = [np.zeros(len(phrases), dtype=np.int8)]
+    base = int(offsets[-1])
+    for m in metas:
+        all_off.append(m["offsets"][1:] + base)
+        base += int(m["offsets"][-1])
+        all_phr.append(m["labels"])
+        all_split.append(m["split"])
+        all_aspect.append(m["aspect"])
+        origin.append(np.ones(len(m["labels"]), dtype=np.int8))
+    return (
+        joined,
+        np.concatenate(all_off),
+        np.concatenate([a.astype(object) for a in all_phr]).astype(str),
+        np.concatenate([a.astype(object) for a in all_split]).astype(str),
+        np.concatenate(all_aspect).astype(np.float32),
+        np.concatenate(origin),
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--epochs", type=int, default=30)
@@ -216,6 +258,20 @@ def main() -> int:
     ap.add_argument("--layers", type=int, default=3)
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--eval-limit", type=int, default=1500, help="test phrases scored each epoch")
+    ap.add_argument(
+        "--extra",
+        action="append",
+        default=[],
+        help="more phrases to train on, e.g. data/datasets/asl-fingerspelling-more.npz "
+        "(scripts/prepare_fs_more.py); their test phrases are scored separately at the end",
+    )
+    ap.add_argument("--out", default="models/asl_spelling.onnx", help="where to write the model")
+    ap.add_argument(
+        "--resume",
+        action="store_true",
+        help="continue from the last finished epoch if a run with the same --out stopped part way "
+        "(saved after every epoch as <out>.state.pt, removed when the run ends)",
+    )
     args = ap.parse_args()
 
     import torch
@@ -229,6 +285,11 @@ def main() -> int:
     offsets, phrases, split, aspect = d["offsets"], d["labels"], d["split"], d["aspect"]
     if not frames_path.exists() or frames_path.stat().st_mtime < src.stat().st_mtime:
         np.save(frames_path, d["frames"])  # memory-mappable copy for the workers
+    origin = np.zeros(len(phrases), dtype=np.int8)  # 0 = main set, 1 = an --extra set
+    if args.extra:
+        frames_path, offsets, phrases, split, aspect, origin = join_sets(
+            [src] + [Path(e) for e in args.extra], offsets, phrases, split, aspect
+        )
     frames = np.load(frames_path, mmap_mode="r")
     cmap = json.loads(
         Path("data/datasets/asl-fingerspelling/character_to_prediction_index.json").read_text(encoding="utf-8")
@@ -245,10 +306,11 @@ def main() -> int:
     # CTC needs at least one output step per character (time is halved).
     ok = np.array([0 < len(t) <= min(lengths[i], MAX_FRAMES) // 2 - 1 for i, t in enumerate(targets)])
     tr = np.where((split == "train") & ok)[0]
-    te = np.where((split == "test") & ok)[0]
+    te = np.where((split == "test") & ok & (origin == 0))[0]  # the same test phrases as every earlier model
+    te_more = np.where((split == "test") & ok & (origin == 1))[0]
     print(
         f"{len(tr):,} train / {len(te):,} test phrases ({(~ok).sum()} too short to read), "
-        f"{len(chars)} characters, face points: {use_face}"
+        f"{len(te_more):,} more test phrases from --extra, {len(chars)} characters, face points: {use_face}"
     )
 
     loader_kw = dict(num_workers=args.workers, persistent_workers=args.workers > 0, collate_fn=collate)
@@ -300,7 +362,22 @@ def main() -> int:
 
     hist = {"train_loss": [], "val_char_acc": []}
     best, best_state = -1.0, None
-    for ep in range(args.epochs):
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    state_path = out.with_suffix(".state.pt")
+    first = 0
+    if args.resume and state_path.exists():
+        st = torch.load(state_path, map_location="cpu", weights_only=False)
+        if st.get("epochs") == args.epochs and st.get("train_phrases") == len(tr):
+            model.load_state_dict(st["model"])
+            opt.load_state_dict(st["opt"])
+            sched.load_state_dict(st["sched"])
+            first, best, best_state, hist = st["epoch"], st["best"], st["best_state"], st["hist"]
+            train_dl.batch_sampler.epoch = first
+            print(f"resuming after epoch {first} (best char acc so far {best:.4f})", flush=True)
+        else:
+            print("saved state is from a different run; starting over", flush=True)
+    for ep in range(first, args.epochs):
         t0 = time.time()
         model.train()
         tot = cnt = 0.0
@@ -327,10 +404,26 @@ def main() -> int:
             f"({time.time() - t0:.0f}s)  e.g. {ex[0][0]!r} -> {ex[0][1]!r}",
             flush=True,
         )
+        tmp = state_path.with_suffix(".tmp")
+        torch.save(
+            {
+                "model": model.state_dict(),
+                "opt": opt.state_dict(),
+                "sched": sched.state_dict(),
+                "epoch": ep + 1,
+                "epochs": args.epochs,
+                "train_phrases": len(tr),
+                "best": best,
+                "best_state": best_state,
+                "hist": hist,
+            },
+            tmp,
+        )
+        tmp.replace(state_path)
 
     model.load_state_dict(best_state)
     Path("logs").mkdir(exist_ok=True)
-    torch.save(best_state, Path("logs") / "asl_spelling_best.pt")  # never lose a finished run
+    torch.save(best_state, Path("logs") / f"{out.stem}_best.pt")  # never lose a finished run
     # Free the training workers first, and test in this process: starting
     # more workers on a nearly full Windows machine can fail (WinError 1455)
     # and leave the run hanging.
@@ -349,8 +442,20 @@ def main() -> int:
     )
     for ref, hyp in ex:
         print(f"  {ref!r:40} -> {hyp!r}")
-
-    out = Path("models") / "asl_spelling.onnx"
+    acc_more = exact_more = None
+    if len(te_more):
+        more_dl = torch.utils.data.DataLoader(
+            PhraseDataset(frames_path, offsets, te_more, [targets[i] for i in te_more], aspect, use_face, False),
+            batch_size=64,
+            shuffle=False,
+            num_workers=0,
+            collate_fn=collate,
+        )
+        acc_more, exact_more, _ = evaluate(more_dl)
+        print(
+            f"TEST, more phrases by the same unseen signers: character accuracy {acc_more:.4f}, "
+            f"whole phrase exact {exact_more:.3f} on {len(te_more):,} phrases"
+        )
     model = model.cpu().eval()
     dummy = torch.zeros(1, 120, feature_dim())
     torch.onnx.export(
@@ -377,6 +482,10 @@ def main() -> int:
         "chars": chars,
         "language": "asl",
         "dataset": "asl-fingerspelling",
+        "extra_datasets": [Path(e).stem for e in args.extra],
+        "train_phrases": int(len(tr)),
+        "dim": args.dim,
+        "layers": args.layers,
         "credit": CREDIT,
         "use_face": use_face,
         "max_frames": MAX_FRAMES,
@@ -385,11 +494,17 @@ def main() -> int:
         "test_exact_phrases": round(exact, 4),
         "test_phrases": int(len(te)),
         "test_is_unseen_signers": True,
+        **(
+            {"test_more_char_accuracy": round(acc_more, 4), "test_more_phrases": int(len(te_more))}
+            if acc_more is not None
+            else {}
+        ),
         "trained_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
     out.with_suffix(".json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     Path("logs").mkdir(exist_ok=True)
-    (Path("logs") / "asl_spelling_history.json").write_text(json.dumps(hist), encoding="utf-8")
+    (Path("logs") / f"{out.stem}_history.json").write_text(json.dumps(hist), encoding="utf-8")
+    state_path.unlink(missing_ok=True)
     print(f"Saved {out}")
     return 0
 

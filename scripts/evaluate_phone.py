@@ -47,6 +47,12 @@ def main() -> int:
     ap.add_argument("--language", required=True, choices=["asl", "isl"])
     ap.add_argument("--limit", type=int, default=0, help="at most this many test clips (random, fixed)")
     ap.add_argument("--json", default="", help="write the results here")
+    ap.add_argument(
+        "--split",
+        default="test",
+        choices=["test", "all"],
+        help="'all' uses every clip, for a set the models never trained on (e.g. another dataset's signers)",
+    )
     args = ap.parse_args()
 
     from train_sequence import augment_frames, phone_view
@@ -66,7 +72,7 @@ def main() -> int:
         return 1
     use_face = use_face.pop()
     frames, offsets, labels, split, aspect = load(args.dataset)
-    test = np.where(split == "test")[0]
+    test = np.where(split == "test")[0] if args.split == "test" else np.arange(len(labels))
     if args.limit and len(test) > args.limit:
         test = np.sort(np.random.default_rng(0).choice(test, args.limit, replace=False))
 
@@ -114,7 +120,7 @@ def main() -> int:
             print(f"  {n + 1}/{len(test)}", flush=True)
     flush()
 
-    print(f"\n{args.dataset} test clips: {counted:,}   (top-1 accuracy)")
+    print(f"\n{args.dataset} {'test ' if args.split == 'test' else ''}clips: {counted:,}   (top-1 accuracy)")
     print(f"{'model':42} " + " ".join(f"{c:>15}" for c in CONDITIONS))
     report = {}
     for f in models:
@@ -123,7 +129,8 @@ def main() -> int:
         print(f"{f:42} " + " ".join(f"{acc[c]:15.4f}" for c in CONDITIONS))
     if args.json:
         Path(args.json).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.json).write_text(json.dumps({"dataset": args.dataset, "clips": counted, "models": report}, indent=2))
+        result = {"dataset": args.dataset, "split": args.split, "clips": counted, "models": report}
+        Path(args.json).write_text(json.dumps(result, indent=2))
     return 0
 
 

@@ -44,6 +44,13 @@ CREDITS = {
     "(52 Deaf signers; research licence: NON-COMMERCIAL use only) + ASL Fingerspelling (CC BY 4.0).",
 }
 NON_COMMERCIAL = {"asl-big"}
+# Credit lines for sets added with --extra / --extra-known, by file name (without .npz).
+EXTRA_CREDITS = {
+    "include-openhands": "",  # the same INCLUDE videos, already credited
+    "isl-prasadshet": "ISL words by Prasad Shet (Kaggle), MIT.",
+    "cislr": "CISLR, IIT Kanpur (Exploration Lab), AFL-3.0.",
+    "cislr-known": "CISLR, IIT Kanpur (Exploration Lab), AFL-3.0.",
+}
 
 
 def _time_warp(f: np.ndarray, rng: np.random.Generator, amount: float) -> np.ndarray:
@@ -461,6 +468,13 @@ def main() -> int:
     )
     ap.add_argument("--extra-new", action="store_true", help="also learn new words from --extra sets")
     ap.add_argument(
+        "--extra-known",
+        action="append",
+        default=[],
+        help="like --extra, but only for signs already known (from --dataset and the --extra sets), "
+        "even with --extra-new: e.g. a dictionary set with one clip each of thousands of words",
+    )
+    ap.add_argument(
         "--resume",
         action="store_true",
         help="continue from the last finished epoch if a run with the same --out stopped part way "
@@ -480,13 +494,17 @@ def main() -> int:
         frames = np.load(f"data/datasets/{args.dataset}.frames.npy", mmap_mode="r")
     offsets = d["offsets"]
     labels, split, aspect = d["labels"], d["split"], d["aspect"]
-    for extra in args.extra:
+    extras = [(e, args.extra_new) for e in args.extra] + [(e, False) for e in args.extra_known]
+    nc_extras = []
+    for extra, learn_new in extras:
         x = np.load(extra, allow_pickle=False)
+        if "non_commercial" in x.files and bool(x["non_commercial"]):
+            nc_extras.append(Path(extra).stem)
         x_frames = (
             x["frames"] if "frames" in x.files else np.load(Path(extra).with_suffix(".frames.npy"), mmap_mode="r")
         )
         known = set(labels.tolist())
-        keep = [i for i, lab in enumerate(x["labels"].tolist()) if lab in known or args.extra_new]
+        keep = [i for i, lab in enumerate(x["labels"].tolist()) if lab in known or learn_new]
         if keep:
             xo = x["offsets"]
             parts = [np.asarray(x_frames[xo[i] : xo[i + 1]]) for i in keep]
@@ -667,7 +685,7 @@ def main() -> int:
             "dim": args.dim,
             "layers": args.layers,
             "dataset": args.dataset,
-            "non_commercial": args.dataset in NON_COMMERCIAL or init_nc,
+            "non_commercial": args.dataset in NON_COMMERCIAL or init_nc or bool(nc_extras),
         },
         # a candidate (--out outside models/) keeps its checkpoint next to it; the live one stays put
         Path(args.out).with_suffix(".pt")
@@ -687,8 +705,12 @@ def main() -> int:
         "labels": names,
         "language": args.language,
         "dataset": args.dataset,
-        "credit": CREDITS[args.dataset],
-        "non_commercial": args.dataset in NON_COMMERCIAL or init_nc,
+        "credit": " ".join(
+            [CREDITS[args.dataset]]
+            + [c for c in dict.fromkeys(EXTRA_CREDITS.get(Path(e).stem, Path(e).stem) for e, _ in extras) if c]
+        ),
+        "extra_datasets": [Path(e).stem for e, _ in extras],
+        "non_commercial": args.dataset in NON_COMMERCIAL or init_nc or bool(nc_extras),
         "use_face": use_face,
         "seq_len": SEQ_LEN,
         "feature_dim": feature_dim(),
