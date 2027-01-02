@@ -49,7 +49,7 @@ should not be used. It follows the structure proposed in *Model Cards for Model 
 |---|---|---|---|
 | ISL | INCLUDE (AI4Bharat, IIT Madras) | Isolated signs | CC BY 4.0 |
 | ISL | ISL-CSLTR | Continuous sentences, 7 signers | CC BY 4.0 |
-| ISL | CISLR (IIT Kanpur) | One example per word, 4,758 words used | AFL-3.0 |
+| ISL | CISLR (IIT Kanpur) | One example per word: 4,758 words in the dictionary, 267 clips of known words in the sign model | AFL-3.0 |
 | ISL | Kaggle alphabet sets (prasadshet, swaptr, biswajit002, eraakash, kartik2112, priyavshah) | Static letters | MIT, CC BY-SA 4.0, ODbL 1.0, CC0 |
 | ISL | iSign | 118,000 sentences (experiments only) | CC BY-NC-SA 4.0, **non-commercial** |
 | ASL | PopSign ASL / Google Isolated Sign Language Recognition | Isolated signs | CC BY 4.0 |
@@ -73,7 +73,8 @@ appear in training. A new model is installed only if it beats the live model on 
 
 | Language | Task | Test set | Result |
 |---|---|---|---|
-| ISL | Isolated signs (314) | INCLUDE test clips (some signers also appear in training) | 98.5% top-1; 97.9% as a phone held close sees them |
+| ISL | Isolated signs (314) | INCLUDE test clips (some signers also appear in training) | 98.8% top-1; 97.8% as a phone held close sees them |
+| ISL | Isolated signs, another dataset | 441 CISLR clips of known words (signers not labelled, so some may also appear in training; the clips also helped pick the training epoch) | 43.8% top-1 (31.3% before CISLR clips joined the training) |
 | ISL | Continuous, real signing | 200 ISL-CSLTR videos of unseen signers | 36% of known words recovered; 47% precision |
 | ISL | Continuous, stitched sentences | 300 sentences of unseen signers | 80% of sentences fully correct |
 | ISL | One-shot dictionary (4,758 words) | CISLR one-shot test | 18% top-1 (published baseline 16.8%) |

@@ -15,8 +15,10 @@ All notable changes to Echo are documented in this file. The format follows
   after a crash with --resume. scripts/train_sequence.py --extra-known adds a set's clips only for
   words the model already knows (CISLR: one clip per word from many other ISL signers), and the
   model's credit line now names the extra sets. scripts/evaluate_phone.py --split all scores a set
-  the models never trained on. On CISLR's 441 test clips of words it knows, the live ISL sign model
-  gets 31.3% right (98.5% on INCLUDE's own test): signers outside INCLUDE are the weak spot.
+  the models never trained on. On CISLR's 441 test clips of words it knows, the
+  ISL sign model got 31.3% right (98.5% on INCLUDE's own test); trained with 267 CISLR clips, the new
+  one gets 43.8% and keeps its INCLUDE score (98.8%). Downloads survive a lost connection: a stalled
+  one is stopped after three minutes and resumed, and a failed publish is tried again later.
   scripts/overnight/more_data.sh runs the downloads and the new trainings unattended, most useful
   first, with the bigger ASL phone model filling every wait for data (it pauses and resumes from its
   last epoch). scripts/install_if_better.py installs a candidate only if it beats the live model on

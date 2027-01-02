@@ -31,8 +31,10 @@ import argparse
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import zipfile
+import zlib
 from collections import Counter
 from pathlib import Path
 
@@ -55,23 +57,52 @@ SOURCES = {  # source -> (metadata file, landmark folder)
 }
 
 
-def kaggle_get(kaggle: str, name: str, dest: Path, tries: int = 4) -> Path:
-    """Download one competition file into ``dest`` and return it on disk (zipped or not)."""
+def run_watched(cmd: list[str], watch: Path, pattern: str, stall: float, poll: float) -> tuple[int, str]:
+    """Run ``cmd``; stop it if the files matching ``pattern`` stop growing for ``stall`` seconds.
+
+    The Kaggle CLI waits forever when the connection drops in the middle of a download."""
+    with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as log:
+        proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
+        size, moved = -1, time.monotonic()
+        stalled = False
+        while proc.poll() is None:
+            time.sleep(poll)
+            now = sum(p.stat().st_size for p in watch.rglob(pattern) if p.is_file())
+            if now != size:
+                size, moved = now, time.monotonic()
+            elif time.monotonic() - moved > stall:
+                stalled = True
+                if sys.platform == "win32":  # the CLI is a launcher with a child process
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+                else:
+                    proc.kill()
+                proc.wait()
+        log.seek(0)
+        return proc.returncode, f"no data for {stall:.0f}s" if stalled else log.read().strip()[-300:]
+
+
+def kaggle_get(
+    kaggle: str, name: str, dest: Path, hours: float = 24, stall: float = 180, poll: float = 5, pause: float = 60
+) -> Path:
+    """Download one competition file into ``dest`` and return it on disk (zipped or not).
+
+    Keeps trying through network outages for ``hours``; a part-finished file resumes.  A refusal
+    (bad key, rules not accepted, no such file) stops after four tries."""
     dest.mkdir(parents=True, exist_ok=True)
     base = Path(name).name
-    for attempt in range(1, tries + 1):
-        run = subprocess.run(
-            [kaggle, "competitions", "download", "-c", COMPETITION, "-f", name, "-p", str(dest), "-q"],
-            capture_output=True,
-            text=True,
-        )
+    cmd = [kaggle, "competitions", "download", "-c", COMPETITION, "-f", name, "-p", str(dest), "-q"]
+    deadline, refused = time.monotonic() + hours * 3600, 0
+    while True:
+        code, said = run_watched(cmd, dest, base + "*", stall, poll)
         got = [p for p in dest.rglob(base + "*") if p.name in (base, base + ".zip")]
         partial = list(dest.rglob(base + "*.kaggle-partial"))
-        if run.returncode == 0 and got and not partial:
+        if code == 0 and got and not partial:
             return got[0]
-        print(f"  download of {name} failed (try {attempt}): {(run.stderr or run.stdout).strip()[-300:]}", flush=True)
-        time.sleep(30 * attempt)
-    raise RuntimeError(f"could not download {name}")
+        refused += any(f"{c} Client Error" in said for c in (400, 401, 403, 404))
+        print(f"  {time.strftime('%H:%M')} download of {name} stopped, trying again: {said}", flush=True)
+        if refused >= 4 or time.monotonic() > deadline:
+            raise RuntimeError(f"could not download {name}")
+        time.sleep(pause)
 
 
 def unzip_to(got: Path, target: Path) -> Path:
@@ -172,8 +203,16 @@ def fetch(kaggle: str, sources: list[str]) -> None:
             t0 = time.time()
             for left in dl.rglob(f"{fid}.parquet"):  # half-unzipped copy from an interrupted run
                 left.unlink()
-            got = kaggle_get(kaggle, f"{SOURCES[source][1]}/{fid}.parquet", dl)
-            src = unzip_to(got, got.parent / f"{fid}.parquet") if got.suffix == ".zip" else got
+            for attempt in (1, 2, 3):
+                got = kaggle_get(kaggle, f"{SOURCES[source][1]}/{fid}.parquet", dl)
+                try:
+                    src = unzip_to(got, got.parent / f"{fid}.parquet") if got.suffix == ".zip" else got
+                    break
+                except (zipfile.BadZipFile, zlib.error, EOFError) as e:  # damaged by an interrupted download
+                    print(f"  {got.name} is damaged ({e}); downloading it again", flush=True)
+                    got.unlink()
+                    if attempt == 3:
+                        raise
             count = convert(src, meta, test_people, part)
             src.unlink()
             print(f"  {source} {n}/{len(todo)} {fid}: {count:,} phrases ({time.time() - t0:.0f}s)", flush=True)

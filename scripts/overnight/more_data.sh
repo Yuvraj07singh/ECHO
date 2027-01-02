@@ -54,7 +54,8 @@ decide() {  # install_if_better: 0 = installed (site needs publishing), 3 = live
   [ $r -eq 0 ] || [ $r -eq 3 ]
 }
 
-publish() {  # rebuild and publish both sites if a model was installed
+publish() {  # rebuild and publish both sites if a model was installed; if it fails (no network),
+  # publish.pending stays, so the next call tries again
   [ -f "$STATE/publish.pending" ] || return 0
   say "publishing the new models"
   if $PY scripts/build_static.py --publish $SPACE >> "$STATE/publish.log" 2>&1; then
@@ -69,7 +70,7 @@ publish() {  # rebuild and publish both sites if a model was installed
   ) >> "$STATE/publish.log" 2>&1; then
     say "server build pushed (Render redeploys in a few minutes)"
   else
-    say "FAILED server build push (see $STATE/publish.log)"
+    say "FAILED server build push (see $STATE/publish.log)"; return 1
   fi
   rm -f "$STATE/publish.pending"
 }
@@ -166,4 +167,7 @@ net_wait "$STATE/fs_fetch_supplemental.done"
 
 # 4. Whatever is left of the ASL model.
 asl_fill ""
+
+# 5. Anything that could not be published while the network was down: every 10 minutes for a day.
+for _ in $(seq 144); do publish && break; sleep 600; done
 say "more_data finished"
