@@ -423,7 +423,7 @@ def main() -> int:
 
     model.load_state_dict(best_state)
     Path("logs").mkdir(exist_ok=True)
-    torch.save(best_state, Path("logs") / f"{out.stem}_best.pt")  # never lose a finished run
+    torch.save(best_state, out.with_suffix(".pt"))  # never lose a finished run
     # Free the training workers first, and test in this process: starting
     # more workers on a nearly full Windows machine can fail (WinError 1455)
     # and leave the run hanging.
@@ -503,7 +503,7 @@ def main() -> int:
     }
     out.with_suffix(".json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     Path("logs").mkdir(exist_ok=True)
-    (Path("logs") / f"{out.stem}_history.json").write_text(json.dumps(hist), encoding="utf-8")
+    out.with_suffix(".history.json").write_text(json.dumps(hist), encoding="utf-8")
     state_path.unlink(missing_ok=True)
     print(f"Saved {out}")
     return 0

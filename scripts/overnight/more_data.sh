@@ -54,9 +54,12 @@ decide() {  # install_if_better: 0 = installed (site needs publishing), 3 = live
   [ $r -eq 0 ] || [ $r -eq 3 ]
 }
 
+online() { curl -s -o /dev/null -m 15 https://huggingface.co; }
+
 publish() {  # rebuild and publish both sites if a model was installed; if it fails (no network),
   # publish.pending stays, so the next call tries again
   [ -f "$STATE/publish.pending" ] || return 0
+  online || { say "no network: publishing later"; return 1; }
   say "publishing the new models"
   if $PY scripts/build_static.py --publish $SPACE >> "$STATE/publish.log" 2>&1; then
     say "static site published"
@@ -79,6 +82,10 @@ running() {  # running PROCESS TEXT : how many PROCESS.exe have TEXT in their co
   powershell -NoProfile -c "@(Get-CimInstance Win32_Process -Filter \"Name='$1.exe'\" | Where-Object { \$_.CommandLine -match '$2' }).Count" | tr -d '\r'
 }
 
+free_mb() {
+  powershell -NoProfile -c "[int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1KB)" | tr -d '\r'
+}
+
 stop_asl() {
   powershell -NoProfile -c "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | Where-Object { \$_.CommandLine -match 'asl-phone-big' } | ForEach-Object { taskkill /T /F /PID \$_.ProcessId }" > /dev/null 2>&1
 }
@@ -86,8 +93,10 @@ stop_asl() {
 asl_until() {  # asl_until FILE : train the bigger ASL model until FILE appears (0 = finished, 1 = paused, 2 = crashed)
   [ -f "$ASL_DONE" ] && return 0
   [ -n "$1" ] && [ -f "$1" ] && return 1
-  say "asl_phone_big: training until ${1:-it finishes}"
-  $GPU scripts/train_sequence.py --dataset asl-big --language asl --epochs 60 --dim 320 --layers 5 --workers 1 \
+  local workers=1  # a second loader worker is faster but needs ~1.5 GB more memory
+  [ "$(free_mb)" -ge 6000 ] && [ "${2:-0}" -eq 0 ] && workers=2
+  say "asl_phone_big: training until ${1:-it finishes} ($workers loader workers)"
+  $GPU scripts/train_sequence.py --dataset asl-big --language asl --epochs 60 --dim 320 --layers 5 --workers $workers \
     --phone 0.5 --resume --out data/candidates/asl-phone-big/asl_signs.onnx >> logs/train2/asl_phone_big.log 2>&1 &
   local pid=$!
   while kill -0 $pid 2>/dev/null; do
@@ -104,7 +113,7 @@ asl_until() {  # asl_until FILE : train the bigger ASL model until FILE appears 
 asl_fill() {  # asl_fill FILE : asl_until, resuming after crashes; then compare and maybe install
   local r n=0
   while :; do
-    asl_until "$1"; r=$?
+    asl_until "$1" $n; r=$?
     [ $r -ne 2 ] && break
     n=$((n + 1)); [ $n -ge 6 ] && return 1
     sleep 120
@@ -119,9 +128,9 @@ asl_fill() {  # asl_fill FILE : asl_until, resuming after crashes; then compare 
   return 0
 }
 
-spell() {  # spell NAME EPOCHS : pack what is fetched, train a spelling candidate, maybe install it
+spell() {  # spell NAME EPOCHS [DIM] : pack what is fetched, train a spelling candidate, maybe install it
   step "$1_pack" $PY -I scripts/prepare_fs_more.py pack || return 1
-  retry "$1" $GPU scripts/train_fingerspelling.py --epochs "$2" --dim 256 --layers 6 --workers 4 --resume \
+  retry "$1" $GPU scripts/train_fingerspelling.py --epochs "$2" --dim "${3:-256}" --layers 6 --workers 3 --resume \
     --extra data/datasets/asl-fingerspelling-more.npz --out "data/candidates/$1/asl_spelling.onnx" || return 1
   step "$1_install" decide $PY scripts/install_if_better.py spelling --candidate "data/candidates/$1"
   publish
@@ -136,7 +145,7 @@ say "=== more_data ==="
 ) &
 NET=$!
 net_wait() {  # wait until FILE exists or the network chain has ended
-  while [ ! -f "$1" ] && kill -0 $NET 2>/dev/null; do sleep 120; done
+  while [ ! -f "$1" ] && kill -0 $NET 2>/dev/null; do publish; sleep 300; done
 }
 
 # Nothing else may be training (the old phone_train.sh queue is replaced by this one).
@@ -156,7 +165,33 @@ step isl_cislr_install decide $PY scripts/install_if_better.py signs --language 
 publish
 
 # 2. The bigger ASL model while the training files download, then the spelling reader on them.
+#    With a start time (more_data.sh 19:30) the reader first trains on what has arrived by then, and
+#    while the download is held up (no network) bigger ISL and spelling models get their turn.
+if [ ! -f "$STATE/spelling-now.start" ]; then
+  ( wait_s=0
+    [ -n "${1:-}" ] && wait_s=$(( $(date -d "$1" +%s) - $(date +%s) ))
+    [ $wait_s -gt 0 ] && sleep $wait_s
+    touch "$STATE/spelling-now.start" ) &
+  sleep 2
+fi
+asl_fill "$STATE/spelling-now.start"
+while [ ! -f "$STATE/spelling-now.start" ]; do sleep 60; done
+[ -f "$STATE/fs_fetch_train.done" ] || spell spelling-now 40
 asl_fill "$STATE/fs_fetch_train.done"
+if [ ! -f "$STATE/fs_fetch_train.done" ] && [ -f data/candidates/asl-phone-big/asl_signs.pt ]; then
+  retry isl_big $GPU scripts/train_sequence.py --dataset include --language isl --epochs 80 --dim 320 --layers 5 \
+    --workers 1 --extra data/datasets/include-openhands.npz --extra data/datasets/isl-prasadshet.npz --extra-new \
+    --extra-known data/datasets/cislr.npz --init data/candidates/asl-phone-big/asl_signs.pt --phone 0.5 --resume \
+    --out data/candidates/isl-big/isl_signs.onnx &&
+  step isl_big_include $PY scripts/evaluate_phone.py --dataset include --language isl models data/candidates/isl-big \
+    --json $STATE/isl_big_include.json &&
+  step isl_big_cislr $PY scripts/evaluate_phone.py --dataset cislr --language isl models data/candidates/isl-big \
+    --json $STATE/isl_big_cislr.json &&
+  step isl_big_install decide $PY scripts/install_if_better.py signs --language isl --candidate data/candidates/isl-big \
+    --keep $STATE/isl_big_include.json --gain $STATE/isl_big_cislr.json
+  publish
+fi
+[ -f "$STATE/fs_fetch_train.done" ] || spell spelling-big 40 320
 net_wait "$STATE/fs_fetch_train.done"
 [ -f "$STATE/fs_fetch_train.done" ] && spell spelling-more1 40
 
