@@ -56,7 +56,7 @@ with an ordinary webcam is lower, especially for continuous signing. See the
 | ISL | Isolated signs (314) | 98.8% top-1 on INCLUDE; 43.8% on clips from another dataset (CISLR) |
 | ISL | Continuous signing, real videos of unseen signers | 36% of words recovered; 47% precision |
 | ASL | Isolated signs (2,930) | 69.7% top-1, 87.7% top-5 |
-| ASL | Fingerspelling, unseen signers | 60% character accuracy |
+| ASL | Fingerspelling, unseen signers | 61% character accuracy |
 | Both | Static hand shapes, 4,104 unseen people | 99.2% |
 
 ## Architecture

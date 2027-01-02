@@ -80,7 +80,7 @@ appear in training. A new model is installed only if it beats the live model on 
 | ISL | One-shot dictionary (4,758 words) | CISLR one-shot test | 18% top-1 (published baseline 16.8%) |
 | ASL | Isolated signs (2,930) | 26,601 test clips | 70.0% top-1, 88.0% top-5; 66.0% as a phone sees them |
 | ASL | Continuous, stitched sentences | 300 sentences of unseen signers | 13% fully correct; 82% precision |
-| ASL | Fingerspelling | 694 phrases from 5 unseen signers | 60% of characters; 11.7% of phrases exact |
+| ASL | Fingerspelling | 800 phrases from 9 unseen signers | 61.3% of characters; 16.4% of phrases exact (59.1%; 13.5% before the added phrases) |
 | Both | Static hand shapes | 169,093 hands of 4,104 unseen people (HaGRID) | 99.2% |
 
 **The browser build** (the public demo) runs the same models with 8-bit weights

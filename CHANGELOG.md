@@ -18,7 +18,9 @@ All notable changes to Echo are documented in this file. The format follows
   the models never trained on. On CISLR's 441 test clips of words it knows, the
   ISL sign model got 31.3% right (98.5% on INCLUDE's own test); trained with 267 CISLR clips, the new
   one gets 43.8% and keeps its INCLUDE score (98.8%). Downloads survive a lost connection: a stalled
-  one is stopped after three minutes and resumed, and a failed publish is tried again later.
+  one is stopped after three minutes and resumed, and a failed publish is tried again later. The
+  spelling reader trained on the first 8,000 or so added phrases is live: 61.3% of letters right on
+  800 phrases by signers it never saw (was 59.1%), 16.4% of phrases exactly right (was 13.5%).
   scripts/overnight/more_data.sh runs the downloads and the new trainings unattended, most useful
   first, with the bigger ASL phone model filling every wait for data (it pauses and resumes from its
   last epoch). scripts/install_if_better.py installs a candidate only if it beats the live model on

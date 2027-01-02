@@ -272,7 +272,7 @@ python scripts/train_continuous.py --dataset asl-big --language asl
   The ASL sign model learns a "this is fingerspelling" class from the same
   data; while it sees spelling, no sign words are spoken, and when the
   hands drop the spelling reader writes out the text. The reader (3.7M
-  parameters) gets **60.0% of characters right on signers it never saw**
+  parameters) got **60.0% of characters right on signers it never saw**
   (10% of phrases exactly right), so it is best for short names.
 
 ```bash
