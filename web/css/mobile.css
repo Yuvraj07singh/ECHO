@@ -5,10 +5,13 @@
    not a shrunken desktop page:
 
    - a single-row top bar (56px, solid): logo, page title, the page's controls;
-   - a bottom navigation bar with icons, where a thumb reaches (shell.js);
+   - a floating navigation bar with icons, where a thumb reaches (shell.js);
    - bottom sheets instead of centred dialogs;
-   - Talk fills the screen and never scrolls as a page: the camera on top, the
-     conversation below it, the reply box above the navigation bar;
+   - every page scrolls as one page, so the browser's own bars fold away and
+     nothing can end up hidden under them for good. Both of Echo's bars slide
+     away while scrolling down and come back on the way up (html.bars-away);
+   - Talk keeps the camera in view while it is on, and the conversation scrolls
+     under it; the reply box stays within reach at the bottom;
    - touch targets of at least 44px, text inputs at 16px (no zoom on iOS).
 
    Rules that depend on elements shell.js creates or moves are scoped to
@@ -48,10 +51,20 @@
 @media (max-width: 760px) {
   :root {
     --appbar-h: 56px;
-    --tabbar-h: 64px;
+    --tabbar-h: 62px;
     --safe-t: env(safe-area-inset-top, 0px);
     --safe-b: env(safe-area-inset-bottom, 0px);
     --gutter: 12px;
+    /* Clear of the phone's own gesture bar, and of any browser bar drawn over the page. */
+    --tabbar-gap: calc(max(10px, var(--safe-b)) + var(--hidden-b, 0px));
+    /* What the page leaves free at the bottom, so its end is never under the bar. */
+    --tabbar-space: calc(var(--tabbar-h) + var(--tabbar-gap) + 12px);
+    --bar-move: transform 0.28s cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  /* Scrolling follows the finger: no easing added by the page. */
+  html {
+    scroll-behavior: auto;
   }
 
   body {
@@ -180,16 +193,38 @@
      ------------------------------------------------------------------------ */
   .shell .tabbar {
     position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
+    left: 12px;
+    right: 12px;
+    bottom: var(--tabbar-gap);
     z-index: 60;
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    height: calc(var(--tabbar-h) + var(--safe-b));
-    padding-bottom: var(--safe-b);
-    background: #0b0b0d;
-    border-top: 1px solid var(--dline);
+    max-width: 440px;
+    height: var(--tabbar-h);
+    margin: 0 auto;
+    padding: 0 6px;
+    transition: var(--bar-move);
+  }
+
+  /* The pill itself, and behind it a fade, so the page doesn't show around it. */
+  .tabbar::before,
+  .tabbar::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+  }
+
+  .tabbar::before {
+    inset: -18px -12px calc(-1 * var(--tabbar-gap));
+    background: linear-gradient(transparent, var(--night) 42%);
+  }
+
+  .tabbar::after {
+    inset: 0;
+    border-radius: 999px;
+    background: #17171a;
+    box-shadow: inset 0 0 0 1px var(--dline);
   }
 
   .tab {
@@ -197,9 +232,9 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 3px;
+    gap: 1px;
     min-width: 0;
-    color: var(--snow-3);
+    color: var(--snow-2);
     font: inherit;
     font-size: 12px;
     font-weight: 550;
@@ -212,8 +247,8 @@
   .tab-ind {
     display: grid;
     place-items: center;
-    width: 56px;
-    height: 30px;
+    width: 52px;
+    height: 28px;
     border-radius: 999px;
     transition: background 0.25s var(--ease), color 0.25s var(--ease);
   }
@@ -251,11 +286,25 @@
 
   /* The old top links, laid out as a bar by styles.css, are replaced. */
   .shell body.app {
-    padding-bottom: calc(var(--tabbar-h) + var(--safe-b));
+    padding-bottom: var(--tabbar-space);
+  }
+
+  .appbar {
+    transition: var(--bar-move);
+  }
+
+  /* Scrolling down: both bars make room.  Typing: the keyboard needs the space. */
+  .shell.bars-away .appbar {
+    transform: translateY(-100%);
+  }
+
+  .shell.bars-away .tabbar,
+  .shell.typing .tabbar {
+    transform: translateY(calc(100% + var(--tabbar-gap) + 8px));
   }
 
   .app .toast-container {
-    bottom: calc(var(--tabbar-h) + var(--safe-b) + 12px);
+    bottom: var(--tabbar-space);
     width: calc(100% - 24px);
   }
 
@@ -294,7 +343,7 @@
     flex-direction: column;
     align-items: stretch;
     gap: 0;
-    max-height: calc(100dvh - 40px - var(--safe-t));
+    max-height: calc(100svh - 40px - var(--safe-t));
     margin: 0;
     padding: 0 16px calc(16px + var(--safe-b));
     overflow-y: auto;
@@ -458,7 +507,7 @@
   .modal,
   .teach-modal {
     width: 100%;
-    max-height: calc(100dvh - 40px - var(--safe-t));
+    max-height: calc(100svh - 40px - var(--safe-t));
     padding: 8px 20px calc(18px + var(--safe-b));
     border-radius: 28px 28px 0 0;
     transform: translateY(100%);
@@ -676,44 +725,66 @@
     font-size: 30px;
   }
 
+  /* "Missed a sign?" lies over the camera picture, so nothing on the page jumps when it comes and goes. */
+  .fix-slot {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    z-index: 4;
+  }
+
+  .fix-slot .fix-bar {
+    background: rgba(10, 10, 12, 0.88);
+  }
+
+  .stage:has(.fix-slot .fix-bar:not(.hidden)) .live-caption {
+    bottom: 70px;
+  }
+
+  /* The camera check, short enough for the camera box. */
+  .coach {
+    left: 8px;
+    top: 44px;
+    width: calc(100% - 16px);
+    padding: 8px 8px 10px 14px;
+  }
+
+  .coach-head {
+    margin-bottom: 2px;
+  }
+
+  .coach-skip {
+    min-height: 36px;
+    padding: 6px 12px;
+  }
+
+  .coach-list {
+    grid-template-columns: 1fr 1fr;
+    font-size: 13px;
+  }
+
+  .coach-row {
+    gap: 7px;
+  }
+
+  .coach-hint {
+    margin-top: 8px;
+    font-size: 13px;
+  }
+
   /* ------------------------------------------------------------------------
-     Talk: one screen, no page scroll
+     Talk: one page that scrolls, like the others
      ------------------------------------------------------------------------ */
-  body.talk {
+  .talk-main {
     display: flex;
     flex-direction: column;
-    height: 100vh;
-    height: 100dvh;
-    overflow: hidden;
-    padding-bottom: 0;
-  }
-
-  .shell body.talk {
-    padding-bottom: 0;
-  }
-
-  .talk .appbar {
-    flex: none;
-    position: relative;
-  }
-
-  .talk-main {
-    flex: 1;
-    min-height: 0;
+    gap: 8px;
     width: 100%;
     height: auto;
     /* Not "auto": side margins would size it to its content, not the screen. */
     margin: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 10px var(--gutter) 10px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-
-  .shell .talk-main {
-    padding-bottom: calc(var(--tabbar-h) + var(--safe-b) + 10px);
+    padding: 8px var(--gutter) 0;
   }
 
   .talk-signer {
@@ -985,8 +1056,18 @@
   .teach-main .stage {
     aspect-ratio: 3 / 4;
     max-height: 62vh;
-    max-height: 62dvh;
+    max-height: 62svh;
     min-height: 300px;
+  }
+
+  /* Translate: the transcript belongs on the first screen, above the navigation bar. */
+  .shell .app-main .stage {
+    max-height: max(300px, calc(100vh - 380px));
+    max-height: max(300px, calc(100svh - 380px));
+  }
+
+  .app-main .placeholder svg.mini-hand {
+    display: none;
   }
 
   .transcript {
@@ -1086,6 +1167,11 @@
     padding: 8px var(--gutter) 10px;
     background: var(--night);
     box-shadow: 0 1px 0 var(--dline);
+    transition: top 0.28s cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .shell.bars-away .signs-tools {
+    top: var(--safe-t);
   }
 
   .signs-search {
@@ -1256,6 +1342,14 @@
     margin-top: 10px;
   }
 
+  /* Thousands of signs would make this page endless; the Signs page lists them all. */
+  .vocab-dark {
+    max-height: 168px;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(#000 60%, transparent);
+    mask-image: linear-gradient(#000 60%, transparent);
+  }
+
   /* ------------------------------------------------------------------------
      Contribute
      ------------------------------------------------------------------------ */
@@ -1286,13 +1380,29 @@
   }
 }
 
+/* A small phone on its side: a slimmer bar, icons only. */
+@media (min-width: 540px) and (max-width: 760px) and (orientation: landscape) and (max-height: 500px) {
+  :root {
+    --appbar-h: 48px;
+    --tabbar-h: 42px;
+    --tabbar-gap: max(6px, var(--safe-b));
+    --tabbar-space: calc(var(--tabbar-h) + var(--tabbar-gap) + 4px);
+  }
+
+  .tab-label {
+    display: none;
+  }
+}
+
 /* Phone on its side: camera and conversation side by side. */
-@media (max-width: 960px) and (max-height: 500px) and (orientation: landscape) {
+@media (min-width: 540px) and (max-width: 960px) and (max-height: 500px) and (orientation: landscape) {
   body.talk {
     display: flex;
     flex-direction: column;
+    /* The smallest the screen gets, so the browser's bars never cover the end. */
     height: 100vh;
-    height: 100dvh;
+    height: 100svh;
+    min-height: 0;
     overflow: hidden;
   }
 
@@ -1622,7 +1732,7 @@
   /* About: a bar of the page's sections that stays under the top bar. */
   .page-chips {
     position: sticky;
-    top: 56px;
+    top: calc(56px + env(safe-area-inset-top, 0px));
     z-index: 40;
     display: flex;
     gap: 8px;
@@ -1667,6 +1777,7 @@
 @media (max-width: 760px) {
   /* ---- Top bar ---- */
   .site-nav {
+    padding-top: var(--safe-t);
     background: var(--paper);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
@@ -2117,7 +2228,8 @@
   display: none;
 }
 
-@media (max-width: 760px) and (orientation: portrait) {
+/* Under 540px it is an upright phone whatever its shape: the keyboard can leave a wide, short window. */
+@media (max-width: 760px) and (orientation: portrait), (max-width: 539px) {
   /* ---- Tool rows ---- */
   .talk .dock-tools,
   .app-main .dock {
@@ -2227,37 +2339,44 @@
   }
 
   /* ---- Talk ---- */
-  body.talk {
-    height: 100vh;
-    height: 100dvh;
-    overflow: hidden;
-  }
-
-  .talk-main {
-    overflow: hidden;
-    gap: 8px;
-    padding: 8px var(--gutter);
-  }
-
-  /* The screen ends at the navigation bar: nothing hides behind it. */
-  .shell .talk-main {
-    padding-bottom: 8px;
-    margin-bottom: calc(var(--tabbar-h) + var(--safe-b));
-  }
-
+  /* The camera and the conversation share one column, so the camera can stay in view over all of it. */
   .talk-signer {
-    gap: 8px;
+    display: contents;
   }
 
   .stage.talk-stage {
-    /* Height left between the top bar and the navigation bar. */
-    --main-h: calc(100dvh - var(--appbar-h) - var(--safe-t) - var(--tabbar-h) - var(--safe-b));
-    height: clamp(190px, calc(var(--main-h) - 330px), calc((100vw - 2 * var(--gutter)) * 4 / 3));
+    flex: none;
+    height: clamp(210px, 42vh, calc((100vw - 2 * var(--gutter)) * 4 / 3));
+    height: clamp(210px, 42svh, calc((100vw - 2 * var(--gutter)) * 4 / 3));
+  }
+
+  /* Camera on: it stays at the top while the conversation scrolls under it. */
+  .talk-stage:has(.placeholder.hidden) {
+    position: sticky;
+    top: calc(var(--appbar-h) + var(--safe-t) + 8px);
+    z-index: 20;
+    height: clamp(190px, 37vh, calc((100vw - 2 * var(--gutter)) * 4 / 3));
+    height: clamp(190px, 37svh, calc((100vw - 2 * var(--gutter)) * 4 / 3));
+    box-shadow: 0 0 0 8px var(--night);
+    transition: top 0.28s cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .shell.bars-away .talk-stage:has(.placeholder.hidden) {
+    top: calc(var(--safe-t) + 8px);
+  }
+
+  /* Typing with the keyboard up: the words matter more than the camera. */
+  .shell.typing .talk-stage:has(.placeholder.hidden) {
+    position: relative;
+    top: 0;
   }
 
   .convo {
-    flex: 1 1 0;
+    order: 3;
+    flex: 1 0 auto;
     min-height: 0;
+    /* "visible" lets the reply box stay at the bottom of the screen. */
+    overflow: visible;
   }
 
   .convo-head {
@@ -2274,9 +2393,10 @@
   }
 
   .thread-wrap {
-    flex: 1 1 0;
-    min-height: 0;
-    padding: 10px 12px;
+    flex: 1 0 auto;
+    min-height: 96px;
+    padding: 12px;
+    overflow: visible;
   }
 
   .thread-empty {
@@ -2288,14 +2408,35 @@
   }
 
   .reply {
+    position: sticky;
+    bottom: var(--tabbar-space);
+    z-index: 15;
     flex: none;
     padding: 6px;
+    border-radius: 0 0 24px 24px;
+    background: var(--night-1);
+    transition: bottom 0.28s cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  /* Messages end at the reply box; none show through between it and the bar below. */
+  .reply::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: calc(100% - 24px) 0 calc(-1 * var(--tabbar-space));
+    background: linear-gradient(var(--night-1), var(--night) 36px);
+    pointer-events: none;
+  }
+
+  .shell.bars-away .reply,
+  .shell.typing .reply {
+    bottom: var(--tabbar-gap);
   }
 }
 
 /* Short screens (a browser's bars showing, small phones): the empty conversation's
    how-to shrinks to make room. */
-@media (max-width: 760px) and (orientation: portrait) and (max-height: 720px) {
+@media (max-width: 760px) and (orientation: portrait) and (max-height: 720px), (max-width: 539px) and (max-height: 720px) {
   .thread-empty .how-row > div > span {
     display: none;
   }

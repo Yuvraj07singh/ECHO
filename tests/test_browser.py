@@ -182,3 +182,47 @@ def test_page_loads_cleanly(server, browser, path, viewport):
         returnByValue=True,
     )["result"]["value"]
     assert overflow <= 1, f"{path} is {overflow}px wider than a {width}px screen"
+
+
+def _value(browser, expression):
+    return browser.call("Runtime.evaluate", expression=expression, returnByValue=True)["result"].get("value")
+
+
+@pytest.mark.parametrize("path", ["/talk", "/translator", "/signs", "/status"])
+def test_phone_page_scrolls_and_its_end_clears_the_navigation_bar(server, browser, path):
+    """A page locked to the screen's height hides its end for good when the browser's bars cover it."""
+    browser.call("Emulation.setDeviceMetricsOverride", width=393, height=640, deviceScaleFactor=1, mobile=True)
+    browser.events.clear()
+    browser.call("Page.navigate", url=server + path)
+    assert browser.wait_for("Page.loadEventFired", timeout=30)
+    browser.drain(1.5)
+    assert _value(browser, "document.documentElement.scrollHeight - innerHeight") > 20, "the page must scroll"
+    assert _value(browser, "getComputedStyle(document.body).overflowY") != "hidden"
+    for _ in range(3):  # lists that load late make the page longer
+        _value(browser, "scrollTo({top: 1e6, behavior: 'instant'})")
+        browser.drain(0.5)
+    free = _value(
+        browser,
+        """(() => {
+          const inFlow = [...document.querySelector('main').children].filter(
+            (e) => e.offsetHeight && !['fixed', 'absolute'].includes(getComputedStyle(e).position));
+          const end = Math.max(...inFlow.map((e) => e.getBoundingClientRect().bottom));
+          return document.querySelector('.tabbar').getBoundingClientRect().top - end;
+        })()""",
+    )
+    assert free >= 0, f"the end of {path} is {-free:.0f}px under the navigation bar"
+
+
+def test_phone_menu_left_open_does_not_freeze_the_page(server, browser):
+    browser.call("Emulation.setDeviceMetricsOverride", width=393, height=640, deviceScaleFactor=1, mobile=True)
+    browser.call("Page.navigate", url=server + "/signs")
+    browser.drain(1.5)
+    _value(browser, "document.querySelector('[data-sheet-open=more-sheet]').click()")
+    browser.drain(0.5)
+    assert _value(browser, "document.body.classList.contains('sheet-open')") is True
+    _value(browser, "document.querySelector('.more-sheet a[href=\"/about\"]').click()")
+    browser.drain(1.5)
+    _value(browser, "history.back()")
+    browser.drain(1.5)
+    assert _value(browser, "location.pathname") == "/signs"
+    assert _value(browser, "document.body.classList.contains('sheet-open')") is False

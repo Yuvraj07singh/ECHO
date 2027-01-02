@@ -6,6 +6,17 @@ All notable changes to Echo are documented in this file. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The phone layout scrolls. Talk was locked to the height of the screen, so a browser or gesture bar
+  over its end hid the reply box for good; it is now one page that scrolls, with the camera kept in
+  view while it is on and the reply box always within reach. The navigation bar floats clear of the
+  phone's own bar, and both of Echo's bars slide away while scrolling down and return on the way up.
+  The bar steps aside for the keyboard. "Missed a sign?" and the camera check lie over the camera, so
+  the buttons no longer jump. A page returned to with the Back button no longer stays frozen behind
+  an open menu, and Status is no longer wider than the screen. tests/test_browser.py checks that every
+  app page scrolls and ends above the navigation bar.
+
 ### Added
 
 - More training data. scripts/prepare_fs_more.py fetches the rest of Google ASL Fingerspelling

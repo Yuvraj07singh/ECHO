@@ -434,6 +434,71 @@
     if (s.id !== 'more-sheet' && s.id !== 'site-menu') draggable(s);
   });
 
+  // ---------------------------------------------------------------------
+  // Bars that make room: away while a finger scrolls down, back on the way up
+  // ---------------------------------------------------------------------
+  const TYPED = 'input:not([type]), input[type="text"], input[type="search"], input[type="email"], textarea';
+  let lastY = window.scrollY;
+  let touchedAt = 0;
+  let queued = false;
+
+  function showBars() {
+    root.classList.remove('bars-away');
+    lastY = window.scrollY;
+  }
+
+  function onScroll() {
+    queued = false;
+    const y = window.scrollY;
+    const room = root.scrollHeight - window.innerHeight;
+    if (y < 24 || y > room - 24) return showBars(); // either end of the page
+    // Only for a finger's scroll (and its glide), not when the page moves itself to a new message.
+    if (Math.abs(y - lastY) < 10 || performance.now() - touchedAt > 1500) return;
+    root.classList.toggle('bars-away', y > lastY);
+    lastY = y;
+  }
+
+  window.addEventListener('touchmove', () => { touchedAt = performance.now(); }, { passive: true });
+  window.addEventListener('scroll', () => {
+    if (!queued && PHONE.matches) {
+      queued = true;
+      requestAnimationFrame(onScroll);
+    }
+  }, { passive: true });
+
+  // The on-screen keyboard: the navigation bar steps aside while a text field is in use.
+  document.addEventListener('focusin', (e) => {
+    if (e.target.matches(TYPED)) root.classList.add('typing');
+  });
+  document.addEventListener('focusout', () => {
+    root.classList.remove('typing');
+    showBars();
+  });
+
+  // Some browsers draw their bottom bar over the page instead of above it. Lift ours by that much.
+  const view = window.visualViewport;
+  function liftBars() {
+    const hidden = view.scale > 1.01 ? 0 : Math.round(window.innerHeight - view.height - view.offsetTop);
+    // More than a bar's height is the keyboard.
+    root.style.setProperty('--hidden-b', `${hidden > 0 && hidden < 120 ? hidden : 0}px`);
+  }
+  if (view) {
+    view.addEventListener('resize', liftBars);
+    window.addEventListener('resize', liftBars);
+    window.addEventListener('load', () => setTimeout(liftBars, 300));
+  }
+
+  // Going back to a page the browser kept in memory: without this it returns with its
+  // menu still open, and an open menu stops the page from scrolling.
+  window.addEventListener('pagehide', () => closeSheet(true));
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) {
+      closeSheet(true);
+      root.classList.remove('typing');
+      showBars();
+    }
+  });
+
   function sync() {
     syncMoves();
     syncSheetRoles();

@@ -271,8 +271,23 @@
     return li;
   }
 
+  let following = true;
+  document.addEventListener('touchend', () => {
+    const check = () => {
+      const below = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
+      following = window.scrollY < 24 || below < 120;
+    };
+    check();
+    setTimeout(check, 700); // and once the scroll has glided to a stop
+  }, { passive: true });
+
   function scrollToEnd() {
     const wrap = thread.parentElement;
+    if (getComputedStyle(wrap).overflowY === 'visible') {
+      // On a phone the whole page scrolls. Follow new messages, unless the reader has gone back up.
+      if (following) window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
+      return;
+    }
     wrap.scrollTo({ top: wrap.scrollHeight, behavior: 'smooth' });
   }
 
