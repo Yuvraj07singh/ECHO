@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # More training data, unattended and resumable (steps leave .done files in logs/train3/).
 #   Network, starts at once: the rest of Google ASL Fingerspelling (54 more training files, then
-#     53 supplemental files; ~160 GB at about 1.8 MB/s), one file at a time, converted and deleted.
-#   GPU, after phone_train.sh: ISL signs with CISLR's other signers -> compared on INCLUDE and CISLR;
-#     the fingerspelling reader on the main set plus the fetched training files -> then plus the
-#     supplemental files too.
-# Nothing is installed here: results land in logs/train3/ for review.
+#     53 supplemental files; ~160 GB), one file at a time, converted and deleted.
+#   GPU, one training at a time, most useful first:
+#     1. ISL signs with CISLR's other signers (~1 hour)
+#     2. the spelling reader once the training files are in, again once the supplemental ones are
+#     3. the bigger ASL phone model (scripts/overnight/phone_train.sh) fills every wait for data;
+#        it pauses for the others and resumes from its last finished epoch.
+#   Each candidate goes live only if it beats the live model on the same held-out tests
+#   (scripts/install_if_better.py); then the site is rebuilt and published (Hugging Face static
+#   Space and the Render server).  Decisions land in logs/train3/RESULTS.md.
 # Start it detached so it survives Claude Code closing:
 #   powershell -NoProfile -c "Start-Process -WindowStyle Hidden -FilePath 'C:\Program Files\Git\bin\bash.exe' -ArgumentList 'scripts/overnight/more_data.sh' -WorkingDirectory 'D:\ECHO'"
 set -u
@@ -14,6 +18,8 @@ STATE=logs/train3
 LOG=$STATE/queue.log
 GPU=.venv-gpu/Scripts/python.exe
 PY=.venv/Scripts/python.exe
+SPACE=yuvraj167/echo
+ASL_DONE=logs/train2/asl_phone_big.done
 mkdir -p "$STATE"
 say() { echo "$(date '+%F %T')  $*" | tee -a "$LOG"; }
 rm -f "$STATE/awake.stop"
@@ -42,8 +48,82 @@ retry() {  # retry NAME CMD... : a step that resumes after a crash, up to six ti
   return 1
 }
 
+decide() {  # install_if_better: 0 = installed (site needs publishing), 3 = live model kept
+  "$@"; local r=$?
+  [ $r -eq 0 ] && touch "$STATE/publish.pending"
+  [ $r -eq 0 ] || [ $r -eq 3 ]
+}
+
+publish() {  # rebuild and publish both sites if a model was installed
+  [ -f "$STATE/publish.pending" ] || return 0
+  say "publishing the new models"
+  if $PY scripts/build_static.py --publish $SPACE >> "$STATE/publish.log" 2>&1; then
+    say "static site published"
+  else
+    say "FAILED static publish (see $STATE/publish.log)"; return 1
+  fi
+  if $PY scripts/build_space.py >> "$STATE/publish.log" 2>&1 && (
+    cd deploy/render && git add -A && { git diff --cached --quiet || git \
+      -c user.name="Yuvraj Singh Kaushik" -c user.email="79641278+Yuvraj07singh@users.noreply.github.com" \
+      commit -q -m "Update the recognition models"; } && git push -q origin HEAD:deploy
+  ) >> "$STATE/publish.log" 2>&1; then
+    say "server build pushed (Render redeploys in a few minutes)"
+  else
+    say "FAILED server build push (see $STATE/publish.log)"
+  fi
+  rm -f "$STATE/publish.pending"
+}
+
 running() {  # running PROCESS TEXT : how many PROCESS.exe have TEXT in their command line?
   powershell -NoProfile -c "@(Get-CimInstance Win32_Process -Filter \"Name='$1.exe'\" | Where-Object { \$_.CommandLine -match '$2' }).Count" | tr -d '\r'
+}
+
+stop_asl() {
+  powershell -NoProfile -c "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | Where-Object { \$_.CommandLine -match 'asl-phone-big' } | ForEach-Object { taskkill /T /F /PID \$_.ProcessId }" > /dev/null 2>&1
+}
+
+asl_until() {  # asl_until FILE : train the bigger ASL model until FILE appears (0 = finished, 1 = paused, 2 = crashed)
+  [ -f "$ASL_DONE" ] && return 0
+  [ -n "$1" ] && [ -f "$1" ] && return 1
+  say "asl_phone_big: training until ${1:-it finishes}"
+  $GPU scripts/train_sequence.py --dataset asl-big --language asl --epochs 60 --dim 320 --layers 5 --workers 1 \
+    --phone 0.5 --resume --out data/candidates/asl-phone-big/asl_signs.onnx >> logs/train2/asl_phone_big.log 2>&1 &
+  local pid=$!
+  while kill -0 $pid 2>/dev/null; do
+    if [ -n "$1" ] && [ -f "$1" ]; then
+      say "asl_phone_big: pausing (resumes from its last finished epoch)"
+      stop_asl; wait $pid 2>/dev/null; sleep 10; return 1
+    fi
+    sleep 60
+  done
+  if wait $pid; then touch "$ASL_DONE"; say "asl_phone_big: finished"; return 0; fi
+  say "asl_phone_big: stopped with an error"; return 2
+}
+
+asl_fill() {  # asl_fill FILE : asl_until, resuming after crashes; then compare and maybe install
+  local r n=0
+  while :; do
+    asl_until "$1"; r=$?
+    [ $r -ne 2 ] && break
+    n=$((n + 1)); [ $n -ge 6 ] && return 1
+    sleep 120
+  done
+  if [ -f "$ASL_DONE" ]; then
+    step asl_big_compare $PY scripts/evaluate_phone.py --dataset asl-big --language asl models \
+      data/candidates/asl-phone-big --limit 8000 --json $STATE/asl_big_compare.json &&
+    step asl_big_install decide $PY scripts/install_if_better.py signs --language asl \
+      --candidate data/candidates/asl-phone-big --gain $STATE/asl_big_compare.json
+    publish
+  fi
+  return 0
+}
+
+spell() {  # spell NAME EPOCHS : pack what is fetched, train a spelling candidate, maybe install it
+  step "$1_pack" $PY -I scripts/prepare_fs_more.py pack || return 1
+  retry "$1" $GPU scripts/train_fingerspelling.py --epochs "$2" --dim 256 --layers 6 --workers 4 --resume \
+    --extra data/datasets/asl-fingerspelling-more.npz --out "data/candidates/$1/asl_spelling.onnx" || return 1
+  step "$1_install" decide $PY scripts/install_if_better.py spelling --candidate "data/candidates/$1"
+  publish
 }
 
 say "=== more_data ==="
@@ -54,28 +134,36 @@ say "=== more_data ==="
   retry fs_fetch_supplemental $PY -I scripts/prepare_fs_more.py fetch --source supplemental
 ) &
 NET=$!
+net_wait() {  # wait until FILE exists or the network chain has ended
+  while [ ! -f "$1" ] && kill -0 $NET 2>/dev/null; do sleep 120; done
+}
 
-# GPU chain: one training at a time, after the phone models.
-while [ "$(running bash phone_train)" != "0" ] || [ "$(running python train_sequence)" != "0" ]; do sleep 60; done
+# Nothing else may be training (the old phone_train.sh queue is replaced by this one).
+while [ "$(running bash phone_train)" != "0" ] || [ "$(running python train_)" != "0" ]; do sleep 60; done
 
+# 1. ISL with CISLR's signers.
 retry isl_cislr $GPU scripts/train_sequence.py --dataset include --language isl --epochs 80 --dim 256 --layers 4 \
   --workers 1 --extra data/datasets/include-openhands.npz --extra data/datasets/isl-prasadshet.npz --extra-new \
   --extra-known data/datasets/cislr.npz --init data/checkpoints/asl_signs.pt --phone 0.5 --resume \
-  --out data/candidates/isl-cislr/isl_signs.onnx
+  --out data/candidates/isl-cislr/isl_signs.onnx &&
 step isl_cislr_include $PY scripts/evaluate_phone.py --dataset include --language isl models data/candidates/isl-cislr \
-  --json $STATE/isl_cislr_include.json
+  --json $STATE/isl_cislr_include.json &&
 step isl_cislr_cislr $PY scripts/evaluate_phone.py --dataset cislr --language isl models data/candidates/isl-cislr \
-  --json $STATE/isl_cislr_cislr.json
+  --json $STATE/isl_cislr_cislr.json &&
+step isl_cislr_install decide $PY scripts/install_if_better.py signs --language isl --candidate data/candidates/isl-cislr \
+  --keep $STATE/isl_cislr_include.json --gain $STATE/isl_cislr_cislr.json
+publish
 
-spell() {  # spell NAME : pack what is fetched, train a spelling candidate on it
-  step "$1_pack" $PY -I scripts/prepare_fs_more.py pack || return 1
-  retry "$1" $GPU scripts/train_fingerspelling.py --epochs 60 --dim 256 --layers 6 --workers 2 --resume \
-    --extra data/datasets/asl-fingerspelling-more.npz --out "data/candidates/$1/asl_spelling.onnx"
-}
+# 2. The bigger ASL model while the training files download, then the spelling reader on them.
+asl_fill "$STATE/fs_fetch_train.done"
+net_wait "$STATE/fs_fetch_train.done"
+[ -f "$STATE/fs_fetch_train.done" ] && spell spelling-more1 40
 
-while [ ! -f "$STATE/fs_fetch_train.done" ] && kill -0 $NET 2>/dev/null; do sleep 120; done
-[ -f "$STATE/fs_fetch_train.done" ] && spell spelling-more1
+# 3. The same while the supplemental files download.
+asl_fill "$STATE/fs_fetch_supplemental.done"
+net_wait "$STATE/fs_fetch_supplemental.done"
+[ -f "$STATE/fs_fetch_supplemental.done" ] && spell spelling-more2 30
 
-wait $NET
-[ -f "$STATE/fs_fetch_supplemental.done" ] && spell spelling-more2
+# 4. Whatever is left of the ASL model.
+asl_fill ""
 say "more_data finished"

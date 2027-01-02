@@ -17,7 +17,11 @@ All notable changes to Echo are documented in this file. The format follows
   model's credit line now names the extra sets. scripts/evaluate_phone.py --split all scores a set
   the models never trained on. On CISLR's 441 test clips of words it knows, the live ISL sign model
   gets 31.3% right (98.5% on INCLUDE's own test): signers outside INCLUDE are the weak spot.
-  scripts/overnight/more_data.sh runs the downloads and the new trainings unattended.
+  scripts/overnight/more_data.sh runs the downloads and the new trainings unattended, most useful
+  first, with the bigger ASL phone model filling every wait for data (it pauses and resumes from its
+  last epoch). scripts/install_if_better.py installs a candidate only if it beats the live model on
+  the same held-out tests (backing up the old files and restoring them if the test suite fails);
+  the queue then republishes the static site and the server build.
 
 - Smaller, kept downloads for the browser build. scripts/quantize_model.py stores model weights as
   8-bit (one scale per block of 32, unpacked once when the model loads, so it runs as fast as
