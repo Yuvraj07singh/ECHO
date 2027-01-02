@@ -51,7 +51,8 @@ EXTRA_CREDITS = {
     "include-openhands": "",  # the same INCLUDE videos, already credited
     "isl-prasadshet": "ISL words by Prasad Shet (Kaggle), MIT.",
     "cislr": "CISLR, IIT Kanpur (Exploration Lab), AFL-3.0.",
-    "cislr-known": "CISLR, IIT Kanpur (Exploration Lab), AFL-3.0.",
+    "isl-dictionaries": "Indian Sign Language Dictionary, ISLRTC, Government of India (data.gov.in; copy by "
+    "silentone0725, MIT). BridgeConn Sign Dictionary ISL, CC BY-SA 4.0.",
 }
 
 
@@ -477,6 +478,13 @@ def main() -> int:
         "even with --extra-new: e.g. a dictionary set with one clip each of thousands of words",
     )
     ap.add_argument(
+        "--extra-repeat",
+        type=int,
+        default=1,
+        help="show each --extra-known training clip this many times an epoch (each time changed "
+        "differently), so a few hundred clips of new people are not drowned by the main set",
+    )
+    ap.add_argument(
         "--resume",
         action="store_true",
         help="continue from the last finished epoch if a run with the same --out stopped part way "
@@ -498,6 +506,7 @@ def main() -> int:
     labels, split, aspect = d["labels"], d["split"], d["aspect"]
     extras = [(e, args.extra_new) for e in args.extra] + [(e, False) for e in args.extra_known]
     nc_extras = []
+    repeat_from = None  # clips from here on come from --extra-known sets
     for extra, learn_new in extras:
         x = np.load(extra, allow_pickle=False)
         if "non_commercial" in x.files and bool(x["non_commercial"]):
@@ -506,6 +515,8 @@ def main() -> int:
             x["frames"] if "frames" in x.files else np.load(Path(extra).with_suffix(".frames.npy"), mmap_mode="r")
         )
         known = set(labels.tolist())
+        if not learn_new and extra in args.extra_known and repeat_from is None:
+            repeat_from = len(labels)
         keep = [i for i, lab in enumerate(x["labels"].tolist()) if lab in known or learn_new]
         if keep:
             xo = x["offsets"]
@@ -536,6 +547,8 @@ def main() -> int:
     cls = {n: i for i, n in enumerate(names)}
     y_all = np.array([cls[lab] for lab in labels])
     tr = np.where(split == "train")[0]
+    if args.extra_repeat > 1 and repeat_from is not None:
+        tr = np.concatenate([tr] + [tr[tr >= repeat_from]] * (args.extra_repeat - 1))
     te = np.where(split == "test")[0]
     print(f"{len(names)} signs, {len(tr):,} train / {len(te):,} test clips, face points: {use_face}")
 

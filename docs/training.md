@@ -242,6 +242,16 @@ sentences, and four ISL alphabet sets. `scripts/overnight/overnight_isl.sh` retr
 and installs a new model only if it beats the live one on the same held-out
 test.
 
+**More ISL sources** (`scripts/overnight/more_data.sh` runs all of this; a model is installed only if it
+beats the live one):
+
+```bash
+python -I scripts/fetch_isl_more.py gov bridgeconn spelling
+python -I scripts/extract_video_dataset.py extract --zip data/datasets/isl-more/isl-gov.zip --kind folders --name isl-gov
+python scripts/prepare_isl_more.py signs      # after `pack`; drops copies of test clips
+python scripts/prepare_isl_more.py letters
+```
+
 Not used: How2Sign (80 h of ASL sentences with English translations, not
 word labels: it suits a sign-to-English translator, a separate project) and
 sign languages other than ASL and ISL.

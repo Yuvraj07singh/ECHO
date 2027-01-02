@@ -148,6 +148,25 @@ net_wait() {  # wait until FILE exists or the network chain has ended
   while [ ! -f "$1" ] && kill -0 $NET 2>/dev/null; do publish; sleep 300; done
 }
 
+# More ISL from open dictionaries and a real-spelling set (scripts/fetch_isl_more.py downloads them):
+# tracked on the processor while the graphics card trains.  The letter reader trains there too.
+track() {  # track ZIP_NAME [TEST_SHARE]
+  while [ ! -f "data/datasets/isl-more/$1.zip" ]; do sleep 30; done
+  retry "track_$1" $PY -I scripts/extract_video_dataset.py extract --zip "data/datasets/isl-more/$1.zip" \
+    --kind folders --name "$1" --workers 3 --test-share "${2:-0}" &&
+  step "pack_$1" $PY -I scripts/extract_video_dataset.py pack --zip "data/datasets/isl-more/$1.zip" \
+    --kind folders --name "$1" --test-share "${2:-0}"
+}
+(
+  track isl-gov && track isl-bridge 0.5 && step isl_signs_data $PY scripts/prepare_isl_more.py signs
+  track isl-spelling && step isl_letters_data $PY scripts/prepare_isl_more.py letters &&
+    mkdir -p data/candidates/isl-letters-real &&
+    step isl_letters $GPU scripts/train_isl_letters.py --data data/datasets/isl-alphabet-real.npz \
+      --out data/candidates/isl-letters-real/isl_letters.npz &&
+    step isl_letters_install decide $PY scripts/install_if_better.py letters --candidate data/candidates/isl-letters-real
+  touch "$STATE/isl_more.ended"
+) &
+
 # Nothing else may be training (the old phone_train.sh queue is replaced by this one).
 while [ "$(running bash phone_train)" != "0" ] || [ "$(running python train_)" != "0" ]; do sleep 60; done
 
@@ -177,11 +196,34 @@ fi
 asl_fill "$STATE/spelling-now.start"
 while [ ! -f "$STATE/spelling-now.start" ]; do sleep 60; done
 [ -f "$STATE/fs_fetch_train.done" ] || spell spelling-now 40
+rm -f "$STATE/isl_signs_go"
+( while [ ! -f "$STATE/isl_signs_data.done" ] && [ ! -f "$STATE/isl_more.ended" ]; do sleep 20; done
+  touch "$STATE/isl_signs_go" ) &
+if [ ! -f "$STATE/isl_dict.done" ]; then
+  asl_fill "$STATE/isl_signs_go"
+  while [ ! -f "$STATE/isl_signs_go" ]; do sleep 20; done
+fi
+if [ -f "$STATE/isl_signs_data.done" ]; then
+  retry isl_dict $GPU scripts/train_sequence.py --dataset include --language isl --epochs 60 --dim 256 --layers 4 \
+    --workers 1 --extra data/datasets/include-openhands.npz --extra data/datasets/isl-prasadshet.npz --extra-new \
+    --extra-known data/datasets/cislr.npz --extra-known data/datasets/isl-dictionaries.npz --extra-repeat 4 \
+    --init data/checkpoints/asl_signs.pt --phone 0.5 --resume --out data/candidates/isl-dict/isl_signs.onnx &&
+  step isl_dict_include $PY scripts/evaluate_phone.py --dataset include --language isl models data/candidates/isl-dict \
+    --json $STATE/isl_dict_include.json &&
+  step isl_dict_cislr $PY scripts/evaluate_phone.py --dataset cislr --language isl models data/candidates/isl-dict \
+    --json $STATE/isl_dict_cislr.json &&
+  step isl_dict_new $PY scripts/evaluate_phone.py --dataset isl-dictionaries --language isl models \
+    data/candidates/isl-dict --json $STATE/isl_dict_new.json &&
+  step isl_dict_install decide $PY scripts/install_if_better.py signs --language isl --candidate data/candidates/isl-dict \
+    --keep $STATE/isl_dict_include.json --gain $STATE/isl_dict_cislr.json --report $STATE/isl_dict_new.json
+  publish
+fi
 asl_fill "$STATE/fs_fetch_train.done"
 if [ ! -f "$STATE/fs_fetch_train.done" ] && [ -f data/candidates/asl-phone-big/asl_signs.pt ]; then
   retry isl_big $GPU scripts/train_sequence.py --dataset include --language isl --epochs 80 --dim 320 --layers 5 \
     --workers 1 --extra data/datasets/include-openhands.npz --extra data/datasets/isl-prasadshet.npz --extra-new \
-    --extra-known data/datasets/cislr.npz --init data/candidates/asl-phone-big/asl_signs.pt --phone 0.5 --resume \
+    --extra-known data/datasets/cislr.npz $([ -f $STATE/isl_signs_data.done ] && echo --extra-known \
+    data/datasets/isl-dictionaries.npz) --extra-repeat 4 --init data/candidates/asl-phone-big/asl_signs.pt --phone 0.5 --resume \
     --out data/candidates/isl-big/isl_signs.onnx &&
   step isl_big_include $PY scripts/evaluate_phone.py --dataset include --language isl models data/candidates/isl-big \
     --json $STATE/isl_big_include.json &&

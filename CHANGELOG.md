@@ -23,6 +23,12 @@ All notable changes to Echo are documented in this file. The format follows
   800 phrases by signers it never saw (was 59.1%), 16.4% of phrases exactly right (was 13.5%).
   scripts/full_speed.py stops Windows from running background training on its power-saving cores
   (over three times faster).
+- Three more open ISL sources. scripts/fetch_isl_more.py fetches ISLRTC's government dictionary and
+  the BridgeConn dictionary (only the clips of words the sign model knows, read straight out of the
+  remote archives) and ISL-Fingerspelling, 1,308 spelled words from real signing with every letter
+  timed. scripts/prepare_isl_more.py drops dictionary clips that are the same recording as a test
+  clip and turns the timed letters into examples for the ISL letter reader, with one signer kept for
+  testing. train_sequence.py --extra-repeat shows small sets of new people more often.
   scripts/overnight/more_data.sh runs the downloads and the new trainings unattended, most useful
   first, with the bigger ASL phone model filling every wait for data (it pauses and resumes from its
   last epoch). scripts/install_if_better.py installs a candidate only if it beats the live model on

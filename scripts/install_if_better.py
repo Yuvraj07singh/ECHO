@@ -97,6 +97,28 @@ def spelling_scores(folder: Path, limit: int) -> dict:
     return {"letters_lm": float(np.mean(lm)), "letters_raw": float(np.mean(raw)), "exact": exact / len(pick)}
 
 
+def letter_scores(path: Path) -> tuple[float, float]:
+    """(accuracy on an unseen signer's real spelling, mean accuracy on held-out photo sets)."""
+    from echo.pipeline.letters import LettersModel, mirror, two_hand_features
+
+    m = LettersModel(path.with_suffix(".npz"))
+    d = np.load(ROOT / "data/datasets/isl-letters-test.npz")
+
+    def scores(p, pr):
+        x = (two_hand_features(p, pr) - m.mean) / m.std
+        for i, (w, b) in enumerate(m.layers):
+            x = x @ w + b
+            if i < len(m.layers) - 1:
+                x = np.maximum(x, 0)
+        x = np.exp(x - x.max(1, keepdims=True))
+        return x / x.sum(1, keepdims=True)
+
+    prob = scores(d["points"], d["present"]) + scores(*mirror(d["points"], d["present"]))
+    right = float((np.array(m.labels)[prob.argmax(1)] == d["label"]).mean())
+    held = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))["test_on_people_never_seen"]
+    return right, float(np.mean([r["accuracy"] for s, r in held.items() if s != "islfs"]))
+
+
 def install(files: list[tuple[Path, Path]], tag: str, carry: Path | None, log: Path, run_tests: bool) -> bool:
     backup = ROOT / "data/old_models" / f"{time.strftime('%Y-%m-%d')}-before-{tag}"
     backup.mkdir(parents=True, exist_ok=True)
@@ -129,11 +151,12 @@ def install(files: list[tuple[Path, Path]], tag: str, carry: Path | None, log: P
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("kind", choices=["signs", "spelling"])
+    ap.add_argument("kind", choices=["signs", "spelling", "letters"])
     ap.add_argument("--candidate", required=True, help="folder with the candidate model")
     ap.add_argument("--language", choices=["asl", "isl"], default="asl")
     ap.add_argument("--keep", action="append", default=[], help="evaluate_phone.py json: may not fall")
     ap.add_argument("--gain", action="append", default=[], help="evaluate_phone.py json: must rise")
+    ap.add_argument("--report", action="append", default=[], help="evaluate_phone.py json: noted, not judged")
     ap.add_argument("--limit", type=int, default=800, help="spelling test phrases to score")
     ap.add_argument("--log", default="logs/train3/RESULTS.md")
     ap.add_argument("--no-tests", action="store_true")
@@ -148,7 +171,8 @@ def main() -> int:
             note(log, f"{tag}: no {name}.onnx, nothing to install")
             return 1
         ok, why = sign_verdict(cand, args.keep, args.gain)
-        for w in why:
+        extra = sign_verdict(cand, args.report, [])[1]
+        for w in why + [w.replace("keep)", "for information)").replace("  FAILS", "") for w in extra]:
             note(log, f"{tag}: {w}")
         if not ok:
             note(log, f"{tag}: kept the live {name} model")
@@ -160,6 +184,22 @@ def main() -> int:
         if (cand / f"{name}.pt").exists():
             files.append((cand / f"{name}.pt", ROOT / "data/checkpoints" / f"{name}.pt"))
         return 0 if install(files, tag, MODELS / f"{name}.json", log, not args.no_tests) else 1
+
+    if args.kind == "letters":
+        live, new = letter_scores(MODELS / "isl_letters"), letter_scores(cand / "isl_letters")
+        note(
+            log,
+            f"{tag}: ISL letters in real spelling by an unseen signer {live[0]:.3f}->{new[0]:.3f}, "
+            f"photo sets of unseen people {live[1]:.3f}->{new[1]:.3f}",
+        )
+        if not (new[0] >= live[0] + 0.02 and new[1] >= live[1] - 0.01):
+            note(log, f"{tag}: kept the live ISL letter reader")
+            return 3
+        if args.dry_run:
+            print("would install")
+            return 0
+        files = [(cand / f, MODELS / f) for f in ("isl_letters.npz", "isl_letters.json")]
+        return 0 if install(files, tag, None, log, not args.no_tests) else 1
 
     if not (cand / "asl_spelling.onnx").exists():
         note(log, f"{tag}: no asl_spelling.onnx, nothing to install")

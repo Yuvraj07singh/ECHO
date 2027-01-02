@@ -28,6 +28,7 @@ CREDITS = {
     "kartik2112": "Indian Sign Language Translation Letters n Digits (Kaggle, kartik2112), ODbL 1.0",
     "priyavshah": "Indian Sign Language alphabet dataset A-Z (Kaggle, priyavshah), CC0 1.0",
     "prekshapalva": "Indian Sign Language (Kaggle, prekshapalva), ODbL 1.0",
+    "islfs": "ISL-Fingerspelling (WSLP 2025, kirandevraj on Hugging Face), CC BY-NC 4.0: NON-COMMERCIAL",
     "biswajit002": "ISL - Dataset of Alphabets and Numbers (Kaggle, biswajit002), MIT",
 }
 
@@ -187,6 +188,7 @@ def main() -> int:
         "held_out_source": args.hold_out or None,
         "test_on_people_never_seen": report,
         "examples": int(len(y)),
+        "non_commercial": bool((src[use] == "islfs").any()),
     }
     out.with_suffix(".json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     print(f"wrote {out}")

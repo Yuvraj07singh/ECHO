@@ -44,6 +44,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from extract_asl_citizen import FACE_IDS, MAX_SIDE, POSE_IDS, STRIDE, _flat, _label, _make_landmarker, fill_in  # noqa: E402
+from full_speed import full_speed  # noqa: E402
 
 VIDEO = re.compile(r"\.(mp4|mov|avi|mkv|webm)$", re.I)
 
@@ -294,7 +295,7 @@ def extract(zip_path: str, kind: str, name: str, workers: int, test_share: float
     )
     scratch = tempfile.mkdtemp(prefix=f"echo-{name}-")
     t0, done, failed = time.time(), 0, []
-    with mp_proc.Pool(workers, maxtasksperchild=200) as pool:
+    with mp_proc.Pool(workers, initializer=full_speed, maxtasksperchild=200) as pool:
         for member, _n, err in pool.imap_unordered(
             _work, [(zip_path, r, str(out_dir), scratch) for r in todo], chunksize=4
         ):
